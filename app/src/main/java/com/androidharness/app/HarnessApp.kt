@@ -235,6 +235,9 @@ class AppContainer(val appContext: Context) {
     val sshConnections = com.androidharness.app.workspace.SshConnections(keys)
     val workspace = WorkspaceManager(appContext, db.dao(), sshConnections)
     val fileHistory = com.androidharness.app.data.WorkspaceFileHistory(java.io.File(appContext.filesDir, "workspace-file-history"))
+    // Genome data lives in app storage, not the project: it describes the harness, not a workspace.
+    val evolveHost = com.androidharness.app.evolve.EvolveHost.at(java.io.File(appContext.filesDir, "evolve"))
+        .also { host -> host.modelCaller = com.androidharness.app.evolve.AppModelCaller(this, host::settings) }
     val checkpoints = CheckpointStore(db.dao(), fileHistory)
 
     val todoStore = TodoStore()
@@ -268,6 +271,11 @@ class AppContainer(val appContext: Context) {
                 }
             }
         }
+        // P4: the real-project evaluator runs its Gradle tests through the
+        // shell router (ShellTestCommandRunner); until this is wired, its
+        // tasks fail honestly with the toolchain-missing detail.
+        com.androidharness.app.evolve.RealProjectEvaluator.commandRunner =
+            com.androidharness.app.evolve.ShellTestCommandRunner(shellRouter, linuxEnv)
     }
 
     val updates = com.androidharness.app.data.update.UpdateManager(appContext, deviceAccess)
@@ -363,6 +371,7 @@ class AppContainer(val appContext: Context) {
         appSettings = settings,
         plugins = pluginManager,
         // Declared below; resolved on each call, after construction.
+        evolve = evolveHost,
         automations = com.androidharness.app.tools.AutomationToolHost(
             target = { sid ->
                 val session = sessions.session(sid)
@@ -450,6 +459,7 @@ class AppContainer(val appContext: Context) {
         remindersEnabled = { settings.settings.first().chatRemindersEnabled },
         imageText = imageText,
         imageTextEnabled = { settings.settings.first().readImageText },
+        evolveHost = { evolveHost },
     )
     val runManager = com.androidharness.app.agent.RunManager(
         context = appContext,

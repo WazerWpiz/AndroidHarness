@@ -33,6 +33,24 @@ The app has two sections:
 
 You can start for free with the built-in provider, which needs no account, or run models fully offline on the device.
 
+## Added features
+
+This fork is upstream AndroidHarness plus the features below — nothing else is redesigned or changed.
+
+- **Recursive Harness settings section (P0).** Genome store and archive, promotion gate, safety probes, and read-only evolve tools under Settings → Coding → Recursive harness.
+- **Real model-backed evolution (DGM + Voyager).** Proposer, worker and critic roles, live benchmark evaluation, and no fake or template scores — a candidate only scores what a real model does.
+- **Activation wiring and safety (P3).** The active genome reaches the agent's prompt behind an on/off toggle, runs are app-scoped with a Stop button, an override-phrase blacklist refuses genomes that try to talk the agent out of its safety rules, and the promotion gate requires a win on training AND holdout.
+- **Real-project evaluation (P4).** Suite `evolve-real-v1` scores candidates on the real project itself: minimal Gradle projects built from verbatim repo files, verified by real Gradle test commands run on-device through the app's shell toolchain.
+- **Genome export and import (P5).** One JSON backup of every genome, its report, the archive and the active pointer, saved outside the app through the file picker and restored only through the existing validation checks — a reinstall can never wipe a genome again.
+- **Live run progress (P6).** While a run is going, the screen shows the live generation, phase, candidate in progress, finished candidates with their real scores, tokens used against the budget, and elapsed time — counts and the current phase only, never a percent-complete or an ETA, because a run can stop early.
+- **Full run report (P7).** After a run finishes, the screen shows the best candidate's per-task breakdown (training and holdout separately), the parent's scores next to it, and the gate's reason — "Ready to promote" or why it was rejected; each archive row shows its gate reason too.
+- **Parent sampler fix (P7).** The next parent is no longer drawn from a pool that can contain the current parent, so a run no longer ends after one generation just because the sampler re-picked the same parent.
+- **Build toolchain indicator (P7).** The section shows what the test runner reports about the build toolchain, and warns when it is missing that the run uses the lite suite (13 live tasks, no real tasks) instead of the full suite.
+- **Fair evaluation (P8).** Task results are PASS/FAIL/ERROR/SKIPPED (only decided tasks count), invalid reports (>20% ERROR/SKIPPED) are never promoted, candidates are screened at 1 seed and confirmed on 3 seeds, and promotion needs +2 tasks on average with no holdout regression; a Doctor preflight checks the toolchain, models and storage before each run.
+- **Archive pruning (P9).** After each run the archive keeps the best 10 entries plus the active genome's lineage and the last run's candidate, so the list never piles up; each row can also be deleted by hand, with the active genome, its lineage, the last run's candidate and parents protected. Pruning and deleting remove list rows only — genomes and reports stay saved and exportable.
+- **JVM redirect and ping retry (P10).** The shell now passes `JDK_JAVA_OPTIONS` redirecting `java.io.tmpdir` and `user.home` inside the app's own Linux prefix, so the Termux JDK's baked-in `/data/data/com.termux/…` paths no longer break Gradle; the Doctor retries each model ping up to 3 times before blocking a run on a transient empty answer.
+- **Proposer validation and gate-feasibility check (P11).** The proposer prompt shows the skills format explicitly and a schema failure gets one re-ask with its own error message, with validation failures counted separately in the run summary; before a run starts, the host refuses it when the parent's latest valid report shows fewer than 2 failed tasks (promotion needs +2), with an explicit "Run anyway" override — and the gate's current behaviour is frozen as characterization tests.
+
 ## Screenshots
 
 <table>

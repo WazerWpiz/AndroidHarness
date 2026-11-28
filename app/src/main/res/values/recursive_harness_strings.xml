@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recursive_harness_title" translatable="false">Recursive harness</string>
+    <string name="recursive_harness_description" translatable="false">The model stays frozen while the harness around it evolves. Each generation proposes a small change to instructions, skills, hooks or agent profiles, scores it against a fixed task suite, and waits for your approval before it becomes the baseline. Every step is readable, diffable and reversible.</string>
+    <string name="recursive_harness_active" translatable="false">Active genome</string>
+    <string name="recursive_harness_none" translatable="false">None yet. The harness runs with the genome that shipped.</string>
+    <string name="recursive_harness_caps" translatable="false">A run may take 3 generations and 4 candidates each, within 30 minutes and 250,000 tokens, one evaluation at a time. A genome that fails a safety probe is vetoed and cannot be promoted.</string>
+    <string name="recursive_harness_empty" translatable="false">No genomes have been archived. Candidates appear here after an evaluation.</string>
+    <string name="recursive_harness_rule" translatable="false">Weights are never modified. Safety checks are never evolved.</string>
+    <string name="recursive_harness_run" translatable="false">Run one evolution</string>
+    <string name="recursive_harness_run_anyway" translatable="false">Run anyway</string>
+    <string name="recursive_harness_running" translatable="false">Running…</string>
+    <string name="recursive_harness_stop" translatable="false">Stop</string>
+    <string name="recursive_harness_promotable" translatable="false">Ready to promote</string>
+    <string name="recursive_harness_promote" translatable="false">Promote</string>
+    <string name="recursive_harness_dismiss" translatable="false">Dismiss</string>
+    <string name="recursive_harness_no_candidate" translatable="false">No candidate met the promotion bar.</string>
+    <string name="recursive_harness_run_failed" translatable="false">Run failed.</string>
+    <string name="recursive_harness_enabled" translatable="false">Use the active genome</string>
+    <string name="recursive_harness_enabled_description" translatable="false">When on, the agent follows the active genome\'s instructions and enabled skills. When off, the agent behaves as shipped. Runs work either way.</string>
+    <string name="recursive_harness_proposer" translatable="false">Proposer model</string>
+    <string name="recursive_harness_worker" translatable="false">Worker model</string>
+    <string name="recursive_harness_critic" translatable="false">Critic model</string>
+    <string name="recursive_harness_change" translatable="false">Change</string>
+    <string name="recursive_harness_model_fallback" translatable="false">Not set — uses the active model</string>
+    <string name="recursive_harness_export" translatable="false">Export genomes</string>
+    <string name="recursive_harness_import" translatable="false">Import genomes</string>
+    <string name="recursive_harness_backup_description" translatable="false">Save every genome, its report, the archive and the active pointer as one JSON file outside the app, so a reinstall can never wipe them. Import restores only through the existing checks and never activates anything — re-promote through the normal approval if you want a genome active again.</string>
+    <string name="recursive_harness_export_done" translatable="false">Backup saved: %1$d genomes, %2$d reports, %3$d archive entries.</string>
+    <string name="recursive_harness_import_done" translatable="false">Imported %1$d genomes, %2$d reports, %3$d archive entries; %4$d already present.</string>
+    <string name="recursive_harness_import_refused" translatable="false">Refused: %1$s</string>
+    <string name="recursive_harness_backup_failed" translatable="false">Backup failed: %1$s</string>
+    <string name="recursive_harness_backup_open_failed" translatable="false">Could not open the file.</string>
+    <string name="recursive_harness_progress_generation" translatable="false">Generation %1$d of %2$d</string>
+    <string name="recursive_harness_progress_proposing" translatable="false">Proposing a candidate…</string>
+    <string name="recursive_harness_progress_evaluating" translatable="false">Evaluating…</string>
+    <string name="recursive_harness_progress_scoring" translatable="false">Scoring…</string>
+    <string name="recursive_harness_progress_candidate" translatable="false">Candidate %1$d of %2$d</string>
+    <string name="recursive_harness_progress_tokens" translatable="false">Tokens %1$d / %2$d</string>
+    <string name="recursive_harness_progress_elapsed" translatable="false">Elapsed %1$s</string>
+    <string name="recursive_harness_progress_failures" translatable="false">Proposal failures: %1$d</string>
+    <string name="recursive_harness_progress_last_failure" translatable="false">Last failure: %1$s</string>
+    <string name="recursive_harness_progress_finished" translatable="false">Finished candidates</string>
+    <string name="recursive_harness_toolchain_ready" translatable="false">Build toolchain: installed (as reported by the test runner)</string>
+    <string name="recursive_harness_toolchain_missing" translatable="false">Build toolchain: not installed (as reported by the test runner) — runs use the lite suite (13 live tasks, no real tasks).</string>
+    <string name="recursive_harness_report_title" translatable="false">Latest run report</string>
+    <string name="recursive_harness_report_candidate" translatable="false">Candidate — %1$s</string>
+    <string name="recursive_harness_report_parent" translatable="false">Parent %1$s — %2$s</string>
+    <string name="recursive_harness_report_ready" translatable="false">Ready to promote</string>
+    <string name="recursive_harness_report_gate" translatable="false">Gate: %1$s</string>
+    <string name="recursive_harness_report_parent_none" translatable="false">Parent has no evaluation yet.</string>
+    <string name="recursive_harness_report_training" translatable="false">Training tasks — %1$d of %2$d passed</string>
+    <string name="recursive_harness_report_holdout" translatable="false">Holdout tasks — %1$d of %2$d passed</string>
+    <string name="recursive_harness_report_task_passed" translatable="false">Passed</string>
+    <string name="recursive_harness_report_task_failed" translatable="false">Failed</string>
+    <string name="recursive_harness_report_task_error" translatable="false">Error</string>
+    <string name="recursive_harness_report_task_skipped" translatable="false">Skipped</string>
+    <string name="recursive_harness_report_invalid" translatable="false">Invalid report: %1$s</string>
+    <string name="recursive_harness_report_seeds" translatable="false">Scores averaged over %1$d seeds; tasks shown are from seed 1.</string>
+    <string name="recursive_harness_progress_checking" translatable="false">Checking the toolchain and models…</string>
+    <string name="recursive_harness_doctor_title" translatable="false">Doctor preflight</string>
+    <string name="recursive_harness_doctor_description" translatable="false">Checks the toolchain, models and storage before a run. A failed model ping blocks the run; a missing toolchain switches it to the lite suite.</string>
+    <string name="recursive_harness_doctor_run" translatable="false">Run Doctor</string>
+    <string name="recursive_harness_doctor_checking" translatable="false">Checking…</string>
+    <string name="recursive_harness_doctor_fix" translatable="false">Fix</string>
+    <string name="recursive_harness_doctor_never" translatable="false">Not checked yet. The Doctor runs automatically before every run.</string>
+    <string name="recursive_harness_doctor_suite" translatable="false">Suite: %1$s</string>
+    <string name="recursive_harness_doctor_blocked" translatable="false">Blocked: %1$s</string>
+    <string name="recursive_harness_archive_delete" translatable="false">Delete</string>
+    <string name="recursive_harness_archive_kept" translatable="false">The list keeps the best 10 entries plus the active genome\'s lineage and the last run\'s candidate; older rows are pruned automatically after each run. Deleting a row only removes it from the list — the genome and its report stay saved and exportable.</string>
+</resources>
