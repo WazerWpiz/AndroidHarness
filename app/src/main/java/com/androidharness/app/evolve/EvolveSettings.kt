@@ -23,11 +23,35 @@ data class EvolveSettings(
     val workerModel: ChatModelChoice? = null,
     val proposerModel: ChatModelChoice? = null,
     val criticModel: ChatModelChoice? = null,
+    /**
+     * Fallback targets per role (P13): models to try, in order, when the
+     * role's primary fails with a quota or transient error (or answers
+     * blank). The app-wide fallback policy is NOT reused here — it is
+     * per-chat, while evolve needs per-role lists. Empty means no
+     * fallback: the role behaves exactly as before.
+     */
+    val workerFallbacks: List<ChatModelChoice> = emptyList(),
+    val proposerFallbacks: List<ChatModelChoice> = emptyList(),
+    val criticFallbacks: List<ChatModelChoice> = emptyList(),
+    /**
+     * Lessons from the user's corrections (P15): when on, the
+     * proposer reads the newest lessons when it writes a candidate.
+     * When off, signals are still recorded and lessons are still
+     * listed, but the proposer never reads them.
+     */
+    val lessonsEnabled: Boolean = true,
 ) {
     fun choiceFor(role: EvolveRole): ChatModelChoice? = when (role) {
         EvolveRole.WORKER -> workerModel
         EvolveRole.PROPOSER -> proposerModel
         EvolveRole.CRITIC -> criticModel
+    }
+
+    /** The fallback targets for a role, in the order they are tried. */
+    fun fallbacksFor(role: EvolveRole): List<ChatModelChoice> = when (role) {
+        EvolveRole.WORKER -> workerFallbacks
+        EvolveRole.PROPOSER -> proposerFallbacks
+        EvolveRole.CRITIC -> criticFallbacks
     }
     /** Evaluation stays serial: this runs on a phone and the battery is the constraint. */
     val evalConcurrency: Int get() = 1
@@ -40,9 +64,30 @@ data class EvolveSettings(
         stagnationsBeforeStop = stagnationsBeforeStop.coerceIn(1, 5),
         minSuccessDelta = minSuccessDelta.coerceIn(0.0, 1.0),
         maxTokenRegression = maxTokenRegression.coerceIn(0.0, 1.0),
+        workerFallbacks = normalizeFallbacks(workerModel, workerFallbacks),
+        proposerFallbacks = normalizeFallbacks(proposerModel, proposerFallbacks),
+        criticFallbacks = normalizeFallbacks(criticModel, criticFallbacks),
     )
 
     companion object {
         val DEFAULT = EvolveSettings()
+
+        /** Mirrors FallbackPolicy.MAX_TARGETS: at most 4 fallback targets per role. */
+        const val MAX_FALLBACK_TARGETS = 4
+
+        /**
+         * A fallback list is usable only when it holds real, distinct
+         * targets that are not the role's primary, capped at
+         * [MAX_FALLBACK_TARGETS]. Blanks, duplicates and the primary
+         * itself are dropped, never an error — the list is advisory.
+         */
+        fun normalizeFallbacks(
+            primary: ChatModelChoice?,
+            fallbacks: List<ChatModelChoice>,
+        ): List<ChatModelChoice> = fallbacks
+            .filter { it.providerId.isNotBlank() && it.model.isNotBlank() }
+            .distinct()
+            .filter { it != primary }
+            .take(MAX_FALLBACK_TARGETS)
     }
 }

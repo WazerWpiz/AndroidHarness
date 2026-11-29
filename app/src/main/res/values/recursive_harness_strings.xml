@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="recursive_harness_title" translatable="false">Recursive harness</string>
+    <string name="recursive_harness_page_desc" translatable="false">Self-improvement loop: genomes, evaluations, runs and the archive.</string>
+    <string name="recursive_harness_promote_confirm_title" translatable="false">Promote %1$s?</string>
+    <string name="recursive_harness_promote_unevaluated" translatable="false">This genome has not been evaluated yet — its score is unknown.</string>
+    <string name="recursive_harness_promote_parent_unevaluated" translatable="false">Its parent has no evaluation yet.</string>
+    <string name="recursive_harness_promote_gate_rejected" translatable="false">The gate refuses it: %1$s</string>
+    <string name="recursive_harness_promote_warning" translatable="false">Promoting activates this genome without measured proof that it beats its parent. You can roll back afterwards.</string>
     <string name="recursive_harness_description" translatable="false">The model stays frozen while the harness around it evolves. Each generation proposes a small change to instructions, skills, hooks or agent profiles, scores it against a fixed task suite, and waits for your approval before it becomes the baseline. Every step is readable, diffable and reversible.</string>
     <string name="recursive_harness_active" translatable="false">Active genome</string>
     <string name="recursive_harness_none" translatable="false">None yet. The harness runs with the genome that shipped.</string>
@@ -68,4 +74,28 @@
     <string name="recursive_harness_doctor_blocked" translatable="false">Blocked: %1$s</string>
     <string name="recursive_harness_archive_delete" translatable="false">Delete</string>
     <string name="recursive_harness_archive_kept" translatable="false">The list keeps the best 10 entries plus the active genome\'s lineage and the last run\'s candidate; older rows are pruned automatically after each run. Deleting a row only removes it from the list — the genome and its report stay saved and exportable.</string>
+    <string name="recursive_harness_card_status" translatable="false">Status</string>
+    <string name="recursive_harness_card_roles" translatable="false">Models</string>
+    <string name="recursive_harness_card_usage" translatable="false">Usage today</string>
+    <string name="recursive_harness_card_run" translatable="false">Run</string>
+    <string name="recursive_harness_card_backup" translatable="false">Backup</string>
+    <string name="recursive_harness_card_archive" translatable="false">Archive</string>
+    <string name="recursive_harness_fallbacks" translatable="false">Fallbacks</string>
+    <string name="recursive_harness_fallback_add" translatable="false">Add fallback</string>
+    <string name="recursive_harness_fallback_remove" translatable="false">Remove %1$s as fallback</string>
+    <string name="recursive_harness_usage_empty" translatable="false">No evolve model calls recorded today yet.</string>
+    <string name="recursive_harness_usage_row" translatable="false">%1$s — %2$d tokens · %3$d calls · %4$d quota hits · %5$d fallback hops</string>
+    <string name="recursive_harness_usage_quota_warning" translatable="false">%1$s hit its quota limit %2$d times today.</string>
+    <string name="recursive_harness_usage_limit_note" translatable="false">The provider\'s real quota ceiling is not published, so this shows observed usage and observed quota failures only — never a remaining quota or a percent of quota.</string>
+    <string name="recursive_harness_doctor_pass" translatable="false">OK</string>
+    <string name="recursive_harness_doctor_fail" translatable="false">Failed</string>
+    <string name="recursive_harness_doctor_warn" translatable="false">Warning</string>
+    <string name="recursive_harness_doctor_unknown" translatable="false">Unknown</string>
+    <string name="recursive_harness_card_lessons" translatable="false">Lessons</string>
+    <string name="recursive_harness_lessons_description" translatable="false">Corrections made twice or more, written as lessons for the next candidate. A lesson is a hint, not a fact.</string>
+    <string name="recursive_harness_lessons_enabled" translatable="false">Learn from corrections</string>
+    <string name="recursive_harness_lessons_enabled_description" translatable="false">When on, the proposer reads the newest lessons when it writes a candidate. When off, lessons are still recorded but never read.</string>
+    <string name="recursive_harness_lessons_empty" translatable="false">No lessons yet. Regenerate an answer, rewind, or correct a memory twice and it appears here.</string>
+    <string name="recursive_harness_lessons_used" translatable="false">Used in %1$d candidates · promoted with %2$d</string>
+    <string name="recursive_harness_lessons_signals" translatable="false">%1$d signals recorded · %2$d lessons</string>
 </resources>

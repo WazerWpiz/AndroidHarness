@@ -248,6 +248,19 @@ class LlmProposerTest {
     }
 
     @Test
+    fun `lessons from real use appear in the proposer prompt as hints`() {
+        val lesson = "Treat Gradle daemon warnings as warnings, not as build failures."
+        val withLessons = LlmProposer.promptFor(
+            parent, null, emptyList(), LiveEvaluator.proposerView().tasks, lessons = listOf(lesson),
+        )
+        assertTrue(lesson in withLessons)
+        assertTrue("Lessons from the user's corrections" in withLessons)
+        assertTrue("hints, not facts" in withLessons)
+        val withoutLessons = LlmProposer.promptFor(parent, null, emptyList(), LiveEvaluator.proposerView().tasks)
+        assertTrue("Lessons from the user's corrections" !in withoutLessons)
+    }
+
+    @Test
     fun `a hypothesis already in the archive is refused`() = runBlocking {
         val candidate = parent.copy(
             label = "dup",

@@ -91,6 +91,12 @@ class EvolutionRunner(
      * slows a test.
      */
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
+    /**
+     * Lessons from the user's corrections (P15), when the host has
+     * one. Null in unit tests and when the feature is off: the run
+     * then behaves exactly as before.
+     */
+    private val lessonStore: LessonStore? = null,
 ) {
     /** The suite this run evaluates: the Doctor's decision, or the test runner's report. */
     private val resolvedSuite: EvalSuite =
@@ -401,6 +407,16 @@ class EvolutionRunner(
         // the real tasks are not run, so they are not designed for.
         val trainingTasks = LiveEvaluator.proposerView().tasks +
             if (resolvedSuite == EvalSuite.LITE) emptyList() else RealProjectEvaluator.proposerView().tasks
+        // Lessons from real use (P15): at most 5, newest first, read
+        // once per generation. When the toggle is off or there is no
+        // store, the proposer sees nothing and the run behaves exactly
+        // as before. The lessons fed to a candidate are recorded with
+        // it, so a later promotion can credit them.
+        val lessons = if (settings.lessonsEnabled) {
+            lessonStore?.lessonsForProposer().orEmpty()
+        } else {
+            emptyList()
+        }
         while (attempts < settings.maxCandidates && !ledger.shouldStop() && !budgetExceeded) {
             attempts++
             emitProgress(EvolveRunPhase.PROPOSING, generation, attempts, null, null, failures)
@@ -408,6 +424,7 @@ class EvolutionRunner(
             val hints = TraceMiner.mine(histories).suggestedHints
             when (val proposed = LlmProposer.propose(
                 caller, parent, parentForProposer, archive.entries(), trainingTasks, hints, store, parentInvalidReason,
+                lessons.map { it.text },
             )) {
                 is LlmProposer.Proposed.Failed -> {
                     failures += proposed.reason
@@ -422,6 +439,7 @@ class EvolutionRunner(
                         break
                     }
                     val stored = store.save(proposed.genome)
+                    lessonStore?.markUsedInCandidate(stored.id, lessons.map { it.id })
                     candidateIds += stored.id
                     emitProgress(EvolveRunPhase.EVALUATING, generation, attempts, stored.id, stored.label, failures)
                     val screenDir = File(workDir, "screen-${stored.id}").apply { mkdirs() }

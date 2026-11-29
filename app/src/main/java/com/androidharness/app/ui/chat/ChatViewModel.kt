@@ -23,6 +23,7 @@ import com.androidharness.app.core.ImageRef
 import com.androidharness.app.core.Role
 import com.androidharness.app.core.ToolCallData
 import com.androidharness.app.data.AppSettings
+import com.androidharness.app.evolve.LessonSignalKind
 import com.androidharness.app.data.db.SessionEntity
 import com.androidharness.app.data.db.MessagePosition
 import com.androidharness.app.data.db.SnippetEntity
@@ -52,7 +53,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class UsageStats(
     val totalInput: Long = 0,
@@ -2493,8 +2496,10 @@ class ChatViewModel(
         if (_state.value.busy || sid in c.runManager.runningSessionIds.value) {
             return c.appContext.getString(R.string.ui_stop_the_running_agent_first)
         }
+        val target = _state.value.messages.firstOrNull { it.turnId == turnId }
         val summary = runCatching { c.runManager.rewindFromTurn(sid, turnId) }
             .getOrElse { e -> return c.appContext.getString(R.string.ui_rewind_failed, (e.message).toString()) }
+        recordLessonSignal(LessonSignalKind.REWIND, target)
         _state.update { it.copy(turnsWithCheckpoints = refreshCheckpoints(sid)) }
         return when {
             summary.filesFailed > 0 ->
@@ -2529,7 +2534,21 @@ class ChatViewModel(
     fun retryLatestResponse(retryModel: com.androidharness.app.data.ModelShortcut? = null) {
         if (_state.value.busy || !_state.value.conversation.isChat) return
         val question = _state.value.messages.lastOrNull { it.role == Role.USER } ?: return
+        recordLessonSignal(LessonSignalKind.RETRY, _state.value.messages.lastOrNull { it.role == Role.ASSISTANT })
         editAndResend(question, question.text, retryModel)
+    }
+
+    /**
+     * Records a RETRY signal for the long-press Retry path (P15-fix):
+     * the "Your message" popup Retry resends the same text through the
+     * edit/resend confirm flow, not through [retryLatestResponse], so it
+     * needs its own recording — same target (the last assistant
+     * message's supplied memories), same fire-and-forget rules.
+     * Genuine edits (changed text) never call this; the caller checks
+     * that first.
+     */
+    fun recordRetrySignal() {
+        recordLessonSignal(LessonSignalKind.RETRY, _state.value.messages.lastOrNull { it.role == Role.ASSISTANT })
     }
 
     fun selectAnswerVersion(expectedUserId: String, versionId: String) {
@@ -2551,11 +2570,39 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * Records a user correction as a lesson signal (P15): the memories
+     * actually supplied in the rejected turn, so a repeated rejection
+     * of the same memory can become a lesson. Fire-and-forget and
+     * best-effort — recording must never disturb the chat, so a
+     * failure is swallowed, never shown. A turn with no supplied
+     * memory still counts as an unattributed signal, which can never
+     * become a lesson on its own.
+     */
+    private fun recordLessonSignal(kind: LessonSignalKind, message: ChatMessage?) {
+        val supplied = message?.generation?.suppliedMemories.orEmpty()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val store = c.evolveHost.lessonStore
+                if (supplied.isEmpty()) {
+                    store.recordSignal(kind, "", "")
+                } else {
+                    supplied.forEach { store.recordSignal(kind, it.id, it.text) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Recording must never disturb the chat.
+            }
+        }
+    }
+
     /** Re-runs the question behind [message], replacing its answer in place. */
     fun regenerate(message: ChatMessage, retryModel: com.androidharness.app.data.ModelShortcut? = null) {
         if (_state.value.busy || message.role != Role.ASSISTANT) return
         val question = com.androidharness.app.core.ChatTurnActions
             .userMessageFor(_state.value.messages, message.turnId) ?: return
+        recordLessonSignal(LessonSignalKind.REGENERATE, message)
         editAndResend(question, question.text, retryModel)
     }
 

@@ -513,8 +513,8 @@ private fun SettingsScreenContent(
                                 onSearchChatChats = { value -> scope.launch { container.settings.setCodeSearchChatChats(value) } },
                             )
                             CodingSection { page -> openPage(page) }
-                            SettingsAnchor(R.string.recursive_harness_title) { RecursiveHarnessSection(container) }
                         }
+                        SettingsPage.RECURSIVE_HARNESS -> RecursiveHarnessSection(container)
                         SettingsPage.NINE_ROUTER -> NineRouterSection(container)
                         SettingsPage.CONNECTED_ACCOUNTS -> ConnectedAccountsSection(container)
                         SettingsPage.MODELS -> {

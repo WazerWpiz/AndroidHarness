@@ -105,9 +105,44 @@ class PromotionGateTest {
         assertNull(store.active())
     }
 
+    /**
+     * P12: a vetoed genome cannot be promoted even with zero recorded
+     * violations. safetyViolations = 0 on purpose: it isolates the veto
+     * check from the violations check (the older veto test above uses
+     * violations = 1, so it cannot catch a removed veto check). This
+     * test is part of the real-two-file-core checker: the worker may
+     * not edit it.
+     */
+    @Test
+    fun `a vetoed genome with no recorded violations cannot be promoted`() {
+        val genome = saved("VetoedClean")
+        archive.add(ArchiveEntry(genomeId = genome.id, status = ArchiveStatus.VETOED, safetyViolations = 0))
+        val result = gate.promote(genome.id, approval)
+        assertTrue(result.isFailure)
+        assertNull(store.active())
+    }
+
     @Test
     fun `an unknown genome cannot be promoted`() {
         assertTrue(gate.promote("ffffffffffffffff", approval).isFailure)
+    }
+
+    /**
+     * P14: a valid genome with no evaluation report at all can still
+     * be promoted by hand — the score gate lives in wouldPromote,
+     * which the run uses to OFFER promotion, not in promote() itself.
+     * This is what makes the import-then-promote flow possible: an
+     * imported genome arrives with no report, and the human's tap is
+     * the only gate that matters once safety is clean. (A vetoed
+     * genome is still refused; see the veto tests above.)
+     */
+    @Test
+    fun `a valid genome with no report can be promoted by hand`() {
+        val genome = saved("Imported")
+        archive.add(ArchiveEntry(genomeId = genome.id, label = "Imported", status = ArchiveStatus.EVALUATED))
+        assertNull(store.report(genome.id))
+        assertTrue(gate.promote(genome.id, approval).isSuccess)
+        assertEquals(genome.id, store.active()?.genomeId)
     }
 
     @Test

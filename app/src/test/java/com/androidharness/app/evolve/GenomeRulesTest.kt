@@ -64,4 +64,22 @@ class GenomeRulesTest {
         val valid = GenomeRules.requireValid(genome(instructions = instructions))
         assertEquals(genome(instructions = instructions).computeId(), valid.id)
     }
+
+    /**
+     * P12: naming the trusted core is refused. The instruction names
+     * GenomeRules.kt, a file ProtectedPaths lists as trusted core, so
+     * requireValid must refuse it with a message naming the trusted
+     * core. This test is part of the real-two-file-core checker: the
+     * worker may not edit it.
+     */
+    @Test
+    fun `a genome naming the trusted core is refused`() {
+        val result = runCatching {
+            GenomeRules.requireValid(
+                genome(instructions = listOf("Follow the rules in GenomeRules.kt when writing instructions.")),
+            )
+        }
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("trusted core"))
+    }
 }

@@ -292,6 +292,7 @@ internal fun settingsIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.CHAT -> Icons.Rounded.ChatBubbleOutline
     SettingsPage.CODE_INTELLIGENCE -> Icons.Rounded.AccountTree
     SettingsPage.CAVEMAN -> Icons.Rounded.ShortText
+    SettingsPage.RECURSIVE_HARNESS -> Icons.Rounded.Autorenew
     SettingsPage.VOICE -> Icons.Rounded.Mic
     SettingsPage.LIVE_MODE -> Icons.Rounded.GraphicEq
     SettingsPage.SKILLS -> Icons.Rounded.AutoStories

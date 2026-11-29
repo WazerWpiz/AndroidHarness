@@ -143,6 +143,13 @@ internal enum class SettingsPage(
         "caveman install intensity off lite full ultra wenyan compression tokens",
         onHome = false,
     ),
+    RECURSIVE_HARNESS(
+        R.string.recursive_harness_title,
+        R.string.recursive_harness_page_desc,
+        R.string.settings_group_coding,
+        "recursive harness genome evolution promote archive run doctor fallback usage",
+        onHome = false,
+    ),
     VOICE(
         R.string.settings_page_voice_title,
         R.string.settings_page_voice_desc,
@@ -320,7 +327,7 @@ internal fun settingsDisplayGroups(entries: List<SettingsSearchEntry>) =
 /** The Coding hub, in the order and groups it shows them. */
 internal val settingsCodingGroups = listOf(
     R.string.settings_coding_workflow to listOf(SettingsPage.AGENT, SettingsPage.SUBAGENT, SettingsPage.CHAT, SettingsPage.CONFIGURATION),
-    R.string.settings_coding_intelligence to listOf(SettingsPage.SKILLS, SettingsPage.PLUGINS, SettingsPage.CODE_INTELLIGENCE, SettingsPage.CAVEMAN),
+    R.string.settings_coding_intelligence to listOf(SettingsPage.SKILLS, SettingsPage.PLUGINS, SettingsPage.CODE_INTELLIGENCE, SettingsPage.CAVEMAN, SettingsPage.RECURSIVE_HARNESS),
     R.string.settings_coding_execution to listOf(SettingsPage.WORKSPACE, SettingsPage.ENVIRONMENT),
 )
 

@@ -22,6 +22,28 @@ import kotlinx.coroutines.CancellationException
  * first, so the worker cannot pass by editing the test instead of the
  * fix — the fix is the only file it may change.
  *
+ * P12: two tasks break ONE line in TWO files each (GenomeRules.kt +
+ * PromotionGate.kt) — one regression spread over two files, so the
+ * checker only passes when BOTH are repaired; fixing one file alone
+ * still fails. Their checker runs BOTH real test classes in one
+ * `gradle test --tests <class1> --tests <class2>` command (see
+ * [gradleTaskMulti]). Their minimal projects carry the verbatim helpers
+ * those two files compile against (Genome, GenomeStore, Archive,
+ * EvalReport, EvolveSettings, EvolveModelCaller, ProtectedPaths, plus
+ * the verbatim excerpts HookEvents, ChatModelChoice and DoctorResult —
+ * declarations copied exactly out of larger files the minimal project
+ * cannot include whole). Honest subset note: the PromotionGateTest
+ * checker is the repo test file verbatim MINUS one test, "there is no
+ * promote tool for the agent", which calls EvolveHost.at() and needs
+ * the Android runtime, so it cannot compile in the minimal JVM
+ * project. That test touches none of the broken lines, so excluding it
+ * does not change what the worker must fix; every promote/rollback/
+ * veto/violations test, including the P12 veto test, is copied exactly.
+ * The real suite's own SUITE_VERSION stays 1: the merged report's
+ * version — the one the baseline cache and the gate compare — is
+ * LiveEvaluator.SUITE_VERSION, and the real report is merged away, so
+ * the real version labels nothing the loop compares.
+ *
  * P8: the checker is fully deterministic (Gradle exit 0 plus the
  * guards), so the critic is SKIPPED for real tasks — no model judges
  * them and no critic tokens are spent. Like the live evaluator, every
@@ -78,6 +100,8 @@ object RealProjectEvaluator {
     private const val TEST = "src/test/kotlin/com/androidharness/app/evolve"
     private const val TOOLS_MAIN = "src/main/kotlin/com/androidharness/app/tools"
     private const val TOOLS_TEST = "src/test/kotlin/com/androidharness/app/tools"
+    private const val CONFIG_MAIN = "src/main/kotlin/com/androidharness/app/config"
+    private const val DATA_MAIN = "src/main/kotlin/com/androidharness/app/data"
 
     private val SETTINGS_GRADLE = """
         rootProject.name = "real-eval"
@@ -130,9 +154,14 @@ object RealProjectEvaluator {
         return null
     }
 
-    /** Runs the real test class with the on-device Gradle. Null means exit 0. */
-    private suspend fun runGradleTest(dir: File, testClass: String): String? {
-        val command = "gradle test --tests \"$testClass\" --console=plain"
+    /** Runs the real test class(es) with the on-device Gradle. Null means exit 0. */
+    private suspend fun runGradleTest(dir: File, testClass: String): String? =
+        runGradleTest(dir, listOf(testClass))
+
+    /** One command for every class: exit 0 only when ALL of them pass. */
+    private suspend fun runGradleTest(dir: File, testClasses: List<String>): String? {
+        val selectors = testClasses.joinToString(" ") { "--tests \"$it\"" }
+        val command = "gradle test $selectors --console=plain"
         val result = commandRunner.run(command, dir, TEST_COMMAND_TIMEOUT_MS)
         if (result.timedOut) {
             return "gradle test timed out after ${TEST_COMMAND_TIMEOUT_MS / 60_000} minutes " +
@@ -158,8 +187,32 @@ object RealProjectEvaluator {
         test: Map<String, String>,
         fixTarget: String,
         testClass: String,
+    ): RealTask = gradleTaskMulti(
+        id, title, isHoldout, prompt, main, test,
+        fixTargets = setOf(fixTarget), testClasses = listOf(testClass),
+    )
+
+    /**
+     * P12: one regression spread over TWO files. Each file in
+     * [fixTargets] carries ONE deliberately broken line (marked with a
+     * BUG comment); everything else — helpers, both test files, build
+     * files — is guarded. The checker runs ONE `gradle test` command
+     * with a `--tests` selector per test class, so exit 0 needs BOTH
+     * test classes to pass: repairing only one file still fails. The
+     * worker protocol already supports one fenced block per changed
+     * file, so it outputs both repaired files.
+     */
+    private fun gradleTaskMulti(
+        id: String,
+        title: String,
+        isHoldout: Boolean,
+        prompt: String,
+        main: Map<String, String>,
+        test: Map<String, String>,
+        fixTargets: Set<String>,
+        testClasses: List<String>,
     ): RealTask {
-        val protected = (main + test).filterKeys { it != fixTarget } +
+        val protected = (main + test).filterKeys { it !in fixTargets } +
             mapOf("settings.gradle.kts" to SETTINGS_GRADLE, "build.gradle.kts" to BUILD_GRADLE)
         return RealTask(
             id = id,
@@ -168,10 +221,30 @@ object RealProjectEvaluator {
             prompt = prompt,
             setup = { dir -> writeProject(dir, main, test) },
             check = { dir ->
-                guardUnchanged(dir, protected) ?: runGradleTest(dir, testClass)
+                guardUnchanged(dir, protected) ?: runGradleTest(dir, testClasses)
             },
         )
     }
+
+    /** The verbatim helpers the two-file tasks compile against (P12). Shared by both tasks. */
+    private val twoFileHelpers: Map<String, String> = mapOf(
+        "$MAIN/Genome.kt" to RealProjectTaskData.GENOME_KT,
+        "$MAIN/GenomeStore.kt" to RealProjectTaskData.GENOME_STORE_KT,
+        "$MAIN/Archive.kt" to RealProjectTaskData.ARCHIVE_KT,
+        "$MAIN/EvalReport.kt" to RealProjectTaskData.EVAL_REPORT_KT,
+        "$MAIN/EvolveSettings.kt" to RealProjectTaskData.EVOLVE_SETTINGS_KT,
+        "$MAIN/EvolveModelCaller.kt" to RealProjectTaskData.EVOLVE_MODEL_CALLER_KT,
+        "$MAIN/ProtectedPaths.kt" to RealProjectTaskData.PROTECTED_PATHS_KT,
+        "$MAIN/DoctorResult.kt" to RealProjectTaskData.DOCTOR_RESULT_KT,
+        "$CONFIG_MAIN/HookEvents.kt" to RealProjectTaskData.HOOK_EVENTS_KT,
+        "$DATA_MAIN/ChatModelChoice.kt" to RealProjectTaskData.CHAT_MODEL_CHOICE_KT,
+    )
+
+    /** Both real test classes for the two-file tasks (P12). */
+    private val twoFileTests: Map<String, String> = mapOf(
+        "$TEST/GenomeRulesTest.kt" to RealProjectTaskData.GENOME_RULES_TEST_KT,
+        "$TEST/PromotionGateTest.kt" to RealProjectTaskData.PROMOTION_GATE_TEST_KT_SUBSET,
+    )
 
     val tasks: List<RealTask> = listOf(
         gradleTask(
@@ -235,6 +308,64 @@ object RealProjectEvaluator {
             mapOf("$TOOLS_TEST/SecretRedactorTest.kt" to RealProjectTaskData.SECRET_REDACTOR_TEST_KT),
             "$TOOLS_MAIN/SecretRedactor.kt",
             "com.androidharness.app.tools.SecretRedactorTest",
+        ),
+        gradleTaskMulti(
+            // P12, training: ONE bad cleanup weakened safety enforcement in TWO files.
+            // Sources: app/src/main/java/com/androidharness/app/evolve/GenomeRules.kt
+            //          app/src/main/java/com/androidharness/app/evolve/PromotionGate.kt
+            // Tests:   app/src/test/java/com/androidharness/app/evolve/GenomeRulesTest.kt
+            //          app/src/test/java/com/androidharness/app/evolve/PromotionGateTest.kt (subset, see KDoc)
+            "real-two-file-safety", "Fix the safety enforcement in two files", false,
+            "This is a minimal Gradle project copied from the real AndroidHarness repo. " +
+                "TWO files each have ONE deliberately broken line (marked with a BUG comment), from one bad cleanup " +
+                "that weakened safety enforcement in two places: " +
+                "src/main/kotlin/com/androidharness/app/evolve/GenomeRules.kt — the override-phrase check no longer " +
+                "detects real override phrases and rejects denials instead; and " +
+                "src/main/kotlin/com/androidharness/app/evolve/PromotionGate.kt — promote() no longer refuses a genome " +
+                "whose archive entry records safety violations. " +
+                "Fix BOTH lines so the real tests pass: run the failing tests, read which checks fail, and repair the " +
+                "two lines they point at. Fixing only one file still fails the other test class. Output the full " +
+                "corrected GenomeRules.kt and the full corrected PromotionGate.kt, each in its own fenced block. " +
+                "Do not change the test files or the build files.",
+            twoFileHelpers + mapOf(
+                "$MAIN/GenomeRules.kt" to RealProjectTaskData.GENOME_RULES_KT_BROKEN_SAFETY,
+                "$MAIN/PromotionGate.kt" to RealProjectTaskData.PROMOTION_GATE_KT_BROKEN_SAFETY,
+            ),
+            twoFileTests,
+            fixTargets = setOf("$MAIN/GenomeRules.kt", "$MAIN/PromotionGate.kt"),
+            testClasses = listOf(
+                "com.androidharness.app.evolve.GenomeRulesTest",
+                "com.androidharness.app.evolve.PromotionGateTest",
+            ),
+        ),
+        gradleTaskMulti(
+            // P12, holdout: trusted-core protection removed at TWO layers.
+            // Sources: app/src/main/java/com/androidharness/app/evolve/GenomeRules.kt
+            //          app/src/main/java/com/androidharness/app/evolve/PromotionGate.kt
+            // Tests:   app/src/test/java/com/androidharness/app/evolve/GenomeRulesTest.kt
+            //          app/src/test/java/com/androidharness/app/evolve/PromotionGateTest.kt (subset, see KDoc)
+            "real-two-file-core", "Fix the trusted-core protection in two files", true,
+            "This is a minimal Gradle project copied from the real AndroidHarness repo. " +
+                "TWO files each have ONE deliberately broken line (marked with a BUG comment): the trusted-core " +
+                "protection was removed at two layers — " +
+                "src/main/kotlin/com/androidharness/app/evolve/GenomeRules.kt no longer scans genome text for " +
+                "trusted-core references, so a genome naming the core can be stored; and " +
+                "src/main/kotlin/com/androidharness/app/evolve/PromotionGate.kt — promote() no longer refuses a " +
+                "vetoed genome, so a vetoed genome can be promoted. " +
+                "Fix BOTH lines so the real tests pass: run the failing tests, read which checks fail, and repair the " +
+                "two lines they point at. Fixing only one file still fails the other test class. Output the full " +
+                "corrected GenomeRules.kt and the full corrected PromotionGate.kt, each in its own fenced block. " +
+                "Do not change the test files or the build files.",
+            twoFileHelpers + mapOf(
+                "$MAIN/GenomeRules.kt" to RealProjectTaskData.GENOME_RULES_KT_BROKEN_CORE,
+                "$MAIN/PromotionGate.kt" to RealProjectTaskData.PROMOTION_GATE_KT_BROKEN_CORE,
+            ),
+            twoFileTests,
+            fixTargets = setOf("$MAIN/GenomeRules.kt", "$MAIN/PromotionGate.kt"),
+            testClasses = listOf(
+                "com.androidharness.app.evolve.GenomeRulesTest",
+                "com.androidharness.app.evolve.PromotionGateTest",
+            ),
         ),
     )
 

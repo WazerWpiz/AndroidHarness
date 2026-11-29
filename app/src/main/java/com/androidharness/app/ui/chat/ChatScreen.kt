@@ -1078,6 +1078,11 @@ private fun ChatScreenContent(
             },
             confirmButton = {
                 Button(onClick = {
+                    // A pure retry is a correction (P15-fix): the user
+                    // rejected the answer, so it records a RETRY signal
+                    // like retryLatestResponse does. A genuine edit
+                    // (changed text) records nothing.
+                    if (retry) viewModel.recordRetrySignal()
                     if (confirmFromDraft) viewModel.resendEdit(msg, newText) else viewModel.editAndResend(msg, newText)
                     confirmingEdit = null
                 }) { Text(if (retry) uiContext.getString(R.string.ui_retry) else uiContext.getString(R.string.ui_edit_resend)) }

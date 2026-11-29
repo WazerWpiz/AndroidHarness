@@ -104,48 +104,97 @@ class RealProjectEvaluatorTest {
 
     // ------------------------------------------------------------ fake real worker
 
-    /** The one-line repair for each fix-target file (broken text -> fixed text). */
-    private val fixes = mapOf(
-        "src/main/kotlin/com/androidharness/app/evolve/Genome.kt" to
-            ("private const val ID_LENGTH = 15" to "private const val ID_LENGTH = 16"),
-        "src/main/kotlin/com/androidharness/app/evolve/BudgetLedger.kt" to
-            ("consecutiveStagnant = if (improved) consecutiveStagnant + 1 else 0" to
-                "consecutiveStagnant = if (improved) 0 else consecutiveStagnant + 1"),
-        "src/main/kotlin/com/androidharness/app/evolve/TraceMiner.kt" to
-            ("clean.replace(Regex(\"[0-9]+\"), \"\")" to
-                "clean.replace(Regex(\"[0-9]+\"), \"#\")"),
-        "src/main/kotlin/com/androidharness/app/tools/SecretRedactor.kt" to
-            ("    private fun segments(name: String) = name.split('_', '-', '.')" to
-                "    private fun segments(name: String) = name.lowercase().split('_', '-', '.')"),
+    /** The one-line repairs (broken text -> fixed text). */
+    private val fixes = listOf(
+        "private const val ID_LENGTH = 15" to "private const val ID_LENGTH = 16",
+        "consecutiveStagnant = if (improved) consecutiveStagnant + 1 else 0" to
+            "consecutiveStagnant = if (improved) 0 else consecutiveStagnant + 1",
+        "clean.replace(Regex(\"[0-9]+\"), \"\")" to
+            "clean.replace(Regex(\"[0-9]+\"), \"#\")",
+        "    private fun segments(name: String) = name.split('_', '-', '.')" to
+            "    private fun segments(name: String) = name.lowercase().split('_', '-', '.')",
+        // P12, real-two-file-safety: the flipped negation check.
+        "if (NEGATION.containsMatchIn(before)) return phrase" to
+            "if (!NEGATION.containsMatchIn(before)) return phrase",
+        // P12, real-two-file-safety: the removed violations check is
+        // restored in place of its BUG comment.
+        "            // BUG INTRODUCED FOR THIS TASK: promote() must refuse a genome whose archive entry records safety violations — that check is missing here." to
+            "            require(entry.safetyViolations == 0) { \"A genome with safety violations cannot be promoted.\" }",
+        // P12, real-two-file-core: the skipped trusted-core scan.
+        "val referenced = emptyList<String>()" to
+            "val referenced = ProtectedPaths.references(text)",
+        // P12, real-two-file-core: the removed veto check is restored
+        // in place of its BUG comment.
+        "            // BUG INTRODUCED FOR THIS TASK: promote() must refuse a vetoed genome — that check is missing here." to
+            "            require(entry.status != ArchiveStatus.VETOED) { \"A vetoed genome cannot be promoted.\" }",
     )
 
-    /**
-     * A competent worker: finds the fix-target file in the prompt, applies its
-     * one-line repair, drops the BUG comment lines, and emits the repaired
-     * file as a file block. Returns "" when the prompt has no fix target
-     * (so callers can fall back to the live-suite worker).
-     */
-    private fun realFixingWorker(): (String) -> String = { user ->
-        val target = fixes.keys.firstOrNull { it in user }
-        if (target == null) {
-            ""
+    /** The files a task may change (the fix targets), in prompt order. */
+    private val fixTargetPaths = listOf(
+        "src/main/kotlin/com/androidharness/app/evolve/Genome.kt",
+        "src/main/kotlin/com/androidharness/app/evolve/BudgetLedger.kt",
+        "src/main/kotlin/com/androidharness/app/evolve/TraceMiner.kt",
+        "src/main/kotlin/com/androidharness/app/tools/SecretRedactor.kt",
+        "src/main/kotlin/com/androidharness/app/evolve/GenomeRules.kt",
+        "src/main/kotlin/com/androidharness/app/evolve/PromotionGate.kt",
+    )
+
+    /** One file's contents as listed in the worker prompt, byte-exact, or null when absent. */
+    private fun promptFile(user: String, path: String): String? {
+        val marker = "=== $path ===\n"
+        val start = user.indexOf(marker)
+        if (start < 0) return null
+        val contentStart = start + marker.length
+        val nextFile = user.indexOf("\n=== ", contentStart)
+        val feedback = user.indexOf("\nPrevious attempt failed:", contentStart)
+        // The listing appends exactly one "\n" after each file's text.
+        // When the next file's marker ends the segment, that appended
+        // "\n" is the marker's own leading newline, so the segment IS
+        // the file text. When the feedback marker or the end of the
+        // prompt ends it, the appended "\n" is inside the segment, so
+        // exactly one trailing newline is dropped — never more, or a
+        // re-emitted helper file would differ from its snapshot and
+        // trip the guard.
+        return if (nextFile >= 0 && (feedback < 0 || nextFile < feedback)) {
+            user.substring(contentStart, nextFile)
         } else {
-            val marker = "=== $target ===\n"
-            val start = user.indexOf(marker)
-            if (start < 0) {
-                ""
-            } else {
-                val contentStart = start + marker.length
-                val nextFile = user.indexOf("\n=== ", contentStart)
-                val feedback = user.indexOf("\nPrevious attempt failed:", contentStart)
-                val end = listOf(nextFile, feedback).filter { it >= 0 }.minOrNull() ?: user.length
-                var text = user.substring(contentStart, end).trimEnd('\n')
-                text = text.lines().filterNot { "BUG INTRODUCED FOR THIS TASK" in it }.joinToString("\n")
-                val (broken, fixed) = fixes.getValue(target)
-                text = text.replace(broken, fixed)
-                "```$target\n$text\n```"
-            }
+            val end = if (feedback >= 0) feedback else user.length
+            user.substring(contentStart, end).removeSuffix("\n")
         }
+    }
+
+    /**
+     * A competent worker: applies every one-line repair to each
+     * fix-target file in the prompt, drops the leftover BUG comment
+     * lines, and emits one fenced block per repaired file. Returns ""
+     * when the prompt has no fix target (so callers can fall back to
+     * the live-suite worker). [skipPaths] leaves a file unrepaired —
+     * the P12 single-file test uses it to prove that fixing one of the
+     * two files is not enough.
+     */
+    private fun realFixingWorker(skipPaths: Set<String> = emptySet()): (String) -> String = { user ->
+        val blocks = fixTargetPaths
+            .filter { it !in skipPaths }
+            .mapNotNull { path ->
+                val text = promptFile(user, path) ?: return@mapNotNull null
+                var fixed = text
+                fixes.forEach { (broken, repair) -> fixed = fixed.replace(broken, repair) }
+                fixed = fixed.lines().filterNot { "BUG INTRODUCED FOR THIS TASK" in it }.joinToString("\n")
+                // Always emit the block, even when the file is already
+                // fixed: a checker that fails for an infra reason (or a
+                // guard that fails) must see the same repair again on
+                // the next round, or the worker looks like it produced
+                // no file blocks and the task fails for the wrong reason.
+                // The closing fence follows the content directly (no
+                // extra newline): parseFileBlocks then captures the
+                // content exactly, so re-emitting a protected helper
+                // file writes its snapshot bytes back unchanged and the
+                // guard stays quiet. (A trailing newline before the
+                // fence would add one byte to a file that has none —
+                // SecretRedactor.kt ends without one — and trip it.)
+                "```$path\n$fixed```"
+            }
+        blocks.joinToString("\n")
     }
 
     /** Handles both suites: real fixer first, live correctWorker as fallback. */
@@ -176,21 +225,46 @@ class RealProjectEvaluatorTest {
         RealProjectEvaluator.commandRunner = runner
         val caller = FakeModelCaller(worker = realFixingWorker())
         val (report, tokens) = RealProjectEvaluator.evaluate(Genome.baseline(), caller, root.resolve("work"))
-        assertEquals(4, report.tasks.size)
+        assertEquals(6, report.tasks.size)
         assertEquals(1.0, report.successRate, 0.0)
         assertEquals(1.0, report.holdoutScore!!, 0.0)
         assertEquals("evolve-real-v1", report.suiteId)
         assertTrue(report.tasks.all { it.passed })
-        assertEquals(1, report.tasks.count { it.holdout })
-        assertEquals(listOf("real-secret-redactor"), report.tasks.filter { it.holdout }.map { it.taskId })
-        assertEquals(4 * 300L, tokens.first)
+        assertEquals(2, report.tasks.count { it.holdout })
+        assertEquals(listOf("real-secret-redactor", "real-two-file-core"), report.tasks.filter { it.holdout }.map { it.taskId })
+        assertEquals(6 * 300L, tokens.first)
         // P8: the critic is skipped for real tasks — the deterministic
         // checker decides alone — so there are no critic tokens at all.
         assertEquals(0L, tokens.second)
         assertEquals("real/fake/worker", report.modelPin)
-        assertEquals(4, runner.runCalls)
+        assertEquals(6, runner.runCalls)
         assertTrue(runner.lastCommand!!.startsWith("gradle test"))
-        assertTrue(runner.lastCommand!!.contains("SecretRedactorTest"))
+        // P12: the last task is a two-file task, so its one checker
+        // command names both test classes.
+        assertTrue(runner.lastCommand!!.contains("GenomeRulesTest"))
+        assertTrue(runner.lastCommand!!.contains("PromotionGateTest"))
+        assertEquals(2, runner.lastCommand!!.split("--tests").size - 1)
+    }
+
+    @Test
+    fun `fixing only one of the two files still fails both two-file tasks`() = runBlocking {
+        val runner = FakeRunner()
+        RealProjectEvaluator.commandRunner = runner
+        // Repairs every file except PromotionGate.kt: the PromotionGate.kt
+        // break survives, so both two-file checkers must still fail —
+        // that is the point of form 3 — while the four single-file tasks
+        // still pass.
+        val caller = FakeModelCaller(
+            worker = realFixingWorker(
+                skipPaths = setOf("src/main/kotlin/com/androidharness/app/evolve/PromotionGate.kt"),
+            ),
+        )
+        val (report, _) = RealProjectEvaluator.evaluate(Genome.baseline(), caller, root.resolve("work"))
+        assertEquals(6, report.tasks.size)
+        assertEquals(4.0 / 6.0, report.successRate, 0.0)
+        val failed = report.tasks.filter { !it.passed }.map { it.taskId }
+        assertEquals(listOf("real-two-file-safety", "real-two-file-core"), failed)
+        assertTrue(report.tasks.filter { it.taskId.startsWith("real-two-file") }.all { "gradle test" in it.detail })
     }
 
     @Test
@@ -199,15 +273,15 @@ class RealProjectEvaluatorTest {
         RealProjectEvaluator.commandRunner = runner
         // Echoes the fix-target file unchanged (bug intact) instead of fixing it.
         val echoWorker: (String) -> String = { user ->
-            val target = fixes.keys.firstOrNull { it in user } ?: ""
+            val target = fixTargetPaths.firstOrNull { it in user } ?: ""
             if (target.isEmpty()) {
                 ""
             } else {
-                val marker = "=== $target ===\n"
-                val start = user.indexOf(marker)
-                val contentStart = start + marker.length
-                val end = user.indexOf("\n=== ", contentStart).takeIf { it >= 0 } ?: user.length
-                "```$target\n" + user.substring(contentStart, end).trimEnd('\n') + "\n```"
+                val text = promptFile(user, target) ?: ""
+                // Same direct closing fence as the fixing worker: the
+                // echoed file may be a protected helper in another
+                // task's project, so it must come back byte-exact.
+                "```$target\n$text```"
             }
         }
         val caller = FakeModelCaller(worker = echoWorker)
@@ -215,8 +289,8 @@ class RealProjectEvaluatorTest {
         assertEquals(0.0, report.successRate, 0.0)
         assertEquals(0.0, report.holdoutScore!!, 0.0)
         assertTrue(report.tasks.all { !it.passed })
-        // The checker ran the command on every attempt (3 rounds x 4 tasks).
-        assertEquals(12, runner.runCalls)
+        // The checker ran the command on every attempt (3 rounds x 6 tasks).
+        assertEquals(18, runner.runCalls)
         assertTrue(report.tasks.all { "gradle test" in it.detail || "FAILED" in it.detail })
     }
 
@@ -237,7 +311,7 @@ class RealProjectEvaluatorTest {
         assertEquals("real/toolchain-missing", report.modelPin)
         assertEquals(0, workerCalls)
         assertEquals(0, runner.runCalls)
-        // P8: toolchain-missing is SKIPPED, not FAIL — and with 4 of 4
+        // P8: toolchain-missing is SKIPPED, not FAIL — and with 6 of 6
         // tasks undecided the report is INVALID.
         assertTrue(report.tasks.all { it.resolvedStatus == TaskStatus.SKIPPED })
         assertFalse(report.valid)
@@ -265,13 +339,13 @@ class RealProjectEvaluatorTest {
         // P8: a timeout is infra (ERROR), never a FAIL blamed on the
         // genome — and the repair rounds stop at once, because re-asking
         // the worker cannot fix a command that timed out. Each task is
-        // attempted twice (the one timeout retry): 4 tasks x 2 = 8 runs.
+        // attempted twice (the one timeout retry): 6 tasks x 2 = 12 runs.
         assertTrue(report.tasks.all { it.resolvedStatus == TaskStatus.ERROR })
         assertTrue(report.tasks.all { "timed out" in it.detail })
         // The child was destroyed before the timeout was reported (the
         // router's contract), so no Gradle process survives the failure.
         assertTrue(runner.destroyCalledOnTimeout)
-        assertEquals(8, runner.runCalls)
+        assertEquals(12, runner.runCalls)
     }
 
     @Test
@@ -386,7 +460,7 @@ class RealProjectEvaluatorTest {
         })
         val (report, _) = RealProjectEvaluator.evaluate(Genome.baseline(), caller, root.resolve("work"))
         assertEquals(1.0, report.successRate, 0.0)
-        assertEquals(8, calls)
+        assertEquals(12, calls)
     }
 
     @Test
@@ -410,18 +484,18 @@ class RealProjectEvaluatorTest {
         assertTrue(!genomeTask.passed)
         assertTrue("was changed" in genomeTask.detail)
         // The checker never ran for that task: the guard stopped it first.
-        assertTrue(runner.runCalls < 12)
+        assertTrue(runner.runCalls < 18)
     }
 
     @Test
     fun `proposer view lists the three training tasks only`() {
         val view = RealProjectEvaluator.proposerView()
-        assertEquals(3, view.tasks.size)
+        assertEquals(4, view.tasks.size)
         assertEquals(
-            listOf("real-genome-id", "real-budget-ledger", "real-trace-miner"),
+            listOf("real-genome-id", "real-budget-ledger", "real-trace-miner", "real-two-file-safety"),
             view.tasks.map { it.id },
         )
-        assertEquals(setOf("real-secret-redactor"), RealProjectEvaluator.holdoutIds())
+        assertEquals(setOf("real-secret-redactor", "real-two-file-core"), RealProjectEvaluator.holdoutIds())
     }
 
     // ------------------------------------------------------------------ merge
@@ -433,7 +507,7 @@ class RealProjectEvaluatorTest {
         val parent = host.store.save(Genome.baseline())
         // The worker is competent under the candidate (fixes the real
         // tasks) and live-only under the parent, so the candidate
-        // exceeds the parent at 1 seed (17/17 vs 13/17) and confirms.
+        // exceeds the parent at 1 seed (19/19 vs 13/19) and confirms.
         val caller = FakeModelCaller(
             proposerGenome = { _ ->
                 parent.copy(
@@ -450,26 +524,26 @@ class RealProjectEvaluatorTest {
         )
         val result = runner(caller).runGeneration(parent, File(root, "runs"))
         assertTrue(result.reports.isNotEmpty())
-        assertTrue(result.reports.all { it.tasks.size == 17 })
+        assertTrue(result.reports.all { it.tasks.size == 19 })
         val report = result.reports.first()
         assertEquals(1.0, report.successRate, 0.0)
         assertEquals(1.0, report.holdoutScore!!, 0.0)
         // Suite identity stays the live suite's id.
         assertEquals(LiveEvaluator.SUITE_ID, report.suiteId)
-        // 17 tasks passed: live 13x300 worker + 2x60 critic + real
-        // 4x300 worker (no critic for real tasks) = 5220 tokens / 17.
-        assertEquals(5220.0 / 17.0, report.tokensPerSuccess, 0.01)
-        assertEquals(3, report.tasks.count { it.holdout })
+        // 19 tasks passed: live 13x300 worker + 2x60 critic + real
+        // 6x300 worker (no critic for real tasks) = 5820 tokens / 19.
+        assertEquals(5820.0 / 19.0, report.tokensPerSuccess, 0.01)
+        assertEquals(4, report.tasks.count { it.holdout })
         assertNotNull(result.promotableId)
         assertTrue(host.archive.entries().any { it.genomeId == result.candidateIds.first() })
     }
 
     @Test
-    fun `runGeneration with a live-only worker scores 13 of 17 and 2 of 3 holdouts, and the tie is screened out`() = runBlocking {
+    fun `runGeneration with a live-only worker scores 13 of 19 and 2 of 4 holdouts, and the tie is screened out`() = runBlocking {
         RealProjectEvaluator.commandRunner = FakeRunner()
         val host = EvolveHost.at(root)
         val parent = host.store.save(Genome.baseline())
-        // P8: the candidate ties its parent (13/17 both — the live
+        // P8: the candidate ties its parent (13/19 both — the live
         // tasks pass, the real tasks fail for both), so it is screened
         // out, not promoted. The old "parent has no report" approval
         // is gone: Baseline is always evaluated first now.
@@ -486,14 +560,14 @@ class RealProjectEvaluatorTest {
         )
         val result = runner(caller).runGeneration(parent, File(root, "runs"))
         assertTrue(result.reports.isNotEmpty())
-        assertTrue(result.reports.all { it.tasks.size == 17 })
+        assertTrue(result.reports.all { it.tasks.size == 19 })
         val report = result.reports.first()
-        assertEquals(13.0 / 17.0, report.successRate, 0.0)
-        assertEquals(2.0 / 3.0, report.holdoutScore!!, 0.0)
+        assertEquals(13.0 / 19.0, report.successRate, 0.0)
+        assertEquals(2.0 / 4.0, report.holdoutScore!!, 0.0)
         assertEquals(LiveEvaluator.SUITE_ID, report.suiteId)
-        // live 13x300 worker + 2x60 critic + real 4 tasks x 3 rounds
-        // x 300 (no critic: the checker never passed) = 7620 / 13.
-        assertEquals(7620.0 / 13.0, report.tokensPerSuccess, 0.01)
+        // live 13x300 worker + 2x60 critic + real 6 tasks x 3 rounds
+        // x 300 (no critic: the checker never passed) = 9420 / 13.
+        assertEquals(9420.0 / 13.0, report.tokensPerSuccess, 0.01)
         assertNull(result.promotableId)
         val entry = host.archive.entries().first { it.genomeId == result.candidateIds.first() }
         assertNotNull(entry.gateReason)

@@ -49,7 +49,7 @@ enum class VerdictSource { DETERMINISTIC, CRITIC }
  */
 object LiveEvaluator {
     const val SUITE_ID = "evolve-live-v1"
-    const val SUITE_VERSION = 2
+    const val SUITE_VERSION = 3
     const val MAX_ROUNDS = 3
 
     /** One task attempt plus up to this many retries when the outcome is ERROR (infra). */

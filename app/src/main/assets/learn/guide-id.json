@@ -6088,6 +6088,77 @@
         "ui/settings/AssistantSetupSection.kt"
       ],
       "keywords": "assistant asisten digital aplikasi daya beranda sudut geser layar tangkapan overlay di atas aplikasi lain"
+    },
+    {
+      "id": "recursive-harness",
+      "category": "code",
+      "title": "Kembangkan asisten dengan Recursive Harness",
+      "summary": "Biarkan harness mengusulkan perubahan kecil pada instruksi asisten, menilainya pada tugas nyata, dan hanya menyimpan yang mengalahkan genom saat ini — dengan persetujuanmu.",
+      "location": "Pengaturan → Pengkodean → Recursive harness.",
+      "before": [
+        "Harness mengubah instruksi, skill, hook, dan profil agen. Harness tidak pernah mengubah bobot model.",
+        "Satu run butuh waktu dan memakai kuota model gratis. Periksa budget token sebelum memulai."
+      ],
+      "steps": [
+        {
+          "body": "Dari Pengaturan, buka Pengkodean, lalu Recursive harness. Halaman ini menampilkan genom aktif, model untuk tiap peran evolve, pemakaian hari ini, dan arsip.",
+          "title": "Buka halaman Recursive Harness"
+        },
+        {
+          "body": "Pilih Run one evolution. Proposer mengusulkan genom kandidat, worker dan critic menilainya pada rangkaian tugas tetap, dan laporan menampilkan hasil training dan holdout. Kamu bisa menghentikan run kapan saja.",
+          "title": "Jalankan satu evolusi"
+        },
+        {
+          "body": "Laporan menampilkan tiap kandidat, skornya pada tugas training dan holdout, dan apakah memenuhi syarat promosi. Kandidat hanya lolos kalau mengalahkan parent-nya di keduanya.",
+          "title": "Baca laporan run terbaru"
+        },
+        {
+          "body": "Pilih Export genomes dan simpan file JSON di luar aplikasi. Instal ulang bisa menghapus genom yang tersimpan di perangkat; cadangan bisa mengembalikannya.",
+          "title": "Export cadangan sebelum mengubah apa pun"
+        },
+        {
+          "body": "Pilih Import genomes lalu pilih file cadangan. Buka baris genom di arsip dan pilih Promote untuk menjadikannya aktif. Genom yang belum dievaluasi menampilkan peringatan: skornya belum diketahui, dan mempromosikannya berarti percaya pada penulisnya, bukan pada pengukuran. Kamu bisa kembali dengan mempromosikan genom sebelumnya.",
+          "title": "Import dan promote genom secara manual"
+        }
+      ],
+      "outcome": "Genom aktif adalah genom yang kamu pilih, dan setiap run berikutnya mulai dari genom itu.",
+      "limits": [
+        "Skor hanya mengukur rangkaian tugas tetap. Genom bisa lolos semua tugas benchmark tapi tetap gagal pada jenis pekerjaan baru.",
+        "Model gratis lambat dan berkuota. Satu run penuh bisa memakan waktu satu jam atau lebih, dan batas kuota tidak dipublikasikan, jadi meter pemakaian hanya menampilkan pemakaian yang teramati.",
+        "Harness bukan fine-tuning: bobot model tetap beku, jadi harness tidak bisa membuat model lebih pintar dari model itu sendiri."
+      ],
+      "fixes": [
+        {
+          "problem": "Run macet di Checking",
+          "solution": "Model gratis bisa menggantung tanpa menjawab dan ping Doctor tidak punya timeout. Hentikan run lalu coba lagi, atau ganti model peran evolve."
+        },
+        {
+          "problem": "Laporan menyebut benchmark sudah jenuh",
+          "solution": "Genom aktif sudah lolos semua tugas, jadi run diblokir kecuali kamu memilih Run anyway."
+        },
+        {
+          "problem": "Genom hilang setelah instal ulang",
+          "solution": "Genom tersimpan di penyimpanan pribadi aplikasi. Pulihkan dari cadangan yang diexport lewat Import genomes."
+        }
+      ],
+      "related": [
+        "skills",
+        "code-intelligence"
+      ],
+      "actions": [
+        {
+          "kind": "settings",
+          "label": "Buka Recursive harness",
+          "target": "RECURSIVE_HARNESS"
+        }
+      ],
+      "sources": [
+        "evolve/Genome.kt",
+        "evolve/PromotionGate.kt",
+        "evolve/GenomeBackup.kt",
+        "ui/settings/RecursiveHarnessSection.kt"
+      ],
+      "keywords": ""
     }
   ]
 }

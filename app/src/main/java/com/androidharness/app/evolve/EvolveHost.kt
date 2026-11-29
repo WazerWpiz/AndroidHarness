@@ -96,8 +96,17 @@ data class EvolveRunState(
  */
 class EvolveHost(val store: GenomeStore, val archive: Archive) {
 
-    val gate = PromotionGate(store, archive)
+    /** Lessons from the user's corrections (P15), under the same evolve directory. */
+    val lessonStore: LessonStore = LessonStore.at(store.root)
+
+    val gate = PromotionGate(store, archive, lessonStore)
     private val settingsStore = EvolveSettingsStore.at(store.root)
+
+    init {
+        // The seed lesson (P15) is written once, best-effort: a bad
+        // lessons file must never block the host or the Settings screen.
+        runCatching { lessonStore.ensureSeedLesson() }
+    }
 
     /** Caps and role models, persisted under the evolve directory. */
     var settings: EvolveSettings = settingsStore.load()
@@ -362,7 +371,7 @@ class EvolveHost(val store: GenomeStore, val archive: Archive) {
             maxCandidates = settings.maxCandidates,
             stagnationLimit = settings.stagnationsBeforeStop,
         )
-        return EvolutionRunner(store, archive, ledger, settings, caller, onProgress, doctor, suite, delayFn)
+        return EvolutionRunner(store, archive, ledger, settings, caller, onProgress, doctor, suite, delayFn, lessonStore)
     }
 
     fun tools(): List<Tool> = listOf(

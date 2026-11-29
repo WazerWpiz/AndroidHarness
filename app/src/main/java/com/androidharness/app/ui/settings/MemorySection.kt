@@ -39,7 +39,10 @@ import com.androidharness.app.data.MemoryScope
 import com.androidharness.app.data.MemoryText
 import com.androidharness.app.data.db.MemoryEntity
 import com.androidharness.app.data.db.ProjectEntity
+import com.androidharness.app.evolve.LessonSignalKind
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.androidharness.app.ui.common.IconButton
 import com.androidharness.app.ui.common.OutlinedButton
 import com.androidharness.app.ui.common.TextButton
@@ -425,8 +428,23 @@ internal fun MemoryManagerSection(container: AppContainer) {
                 mutate({
                     if (target == null) container.memory.add(draft.text, draft.folder.category, draft.scope, draft.projectId, draft.section,
                         folder = draft.folder.folder, keywords = draft.keywords, triggerOnly = draft.triggerOnly)
-                    else container.memory.update(target, draft.text, draft.folder.category, draft.scope, draft.projectId, draft.section,
-                        folder = draft.folder.folder, keywords = draft.keywords, triggerOnly = draft.triggerOnly)
+                    else {
+                        container.memory.update(target, draft.text, draft.folder.category, draft.scope, draft.projectId, draft.section,
+                            folder = draft.folder.folder, keywords = draft.keywords, triggerOnly = draft.triggerOnly)
+                        // A memory edit is a correction (P15-fix): the user
+                        // rewrote what the agent stored — recorded exactly
+                        // like the chat receipt records it. Best-effort:
+                        // a failure is swallowed, never shown. Adding a
+                        // new memory is not a correction, so it records
+                        // nothing.
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                container.evolveHost.lessonStore.recordSignal(
+                                    LessonSignalKind.MEMORY_EDIT, target.id, draft.text,
+                                )
+                            }
+                        }
+                    }
                 }) { adding = false; editing = null }
             },
             onDelete = {
@@ -519,7 +537,20 @@ internal fun MemoryManagerSection(container: AppContainer) {
             text = { Text(stringResource(if (memory.isSummary) R.string.memory_delete_digest_body else R.string.settings_memory_delete_body)) },
             confirmButton = {
                 TextButton(onClick = {
-                    mutate({ container.memory.remove(memory.id) }) { deleting = null }
+                    mutate({
+                        container.memory.remove(memory.id)
+                        // A memory delete is a correction (P15-fix):
+                        // the user removed what the agent stored —
+                        // recorded exactly like the chat receipt
+                        // records it. Best-effort, never shown.
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                container.evolveHost.lessonStore.recordSignal(
+                                    LessonSignalKind.MEMORY_DELETE, memory.id, memory.text,
+                                )
+                            }
+                        }
+                    }) { deleting = null }
                 }) { Text(stringResource(R.string.settings_memory_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {

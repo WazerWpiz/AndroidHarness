@@ -397,7 +397,7 @@ class EvolutionRunnerTest {
                 },
             )
             val full = runner(fullCaller).runGeneration(parent, File(root, "work-full"))
-            assertTrue(full.reports.all { it.tasks.size == 17 })
+            assertTrue(full.reports.all { it.tasks.size == 19 })
             assertTrue(full.reports.all { it.suiteId == "evolve-live-v1" })
             assertNotNull(full.promotableId)
         } finally {

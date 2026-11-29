@@ -14,7 +14,12 @@ sealed interface GateDecision {
     data class Rejected(val reason: String) : GateDecision
 }
 
-class PromotionGate(private val store: GenomeStore, private val archive: Archive? = null) {
+class PromotionGate(
+    private val store: GenomeStore,
+    private val archive: Archive? = null,
+    /** Lessons (P15), when the host has one: a promotion credits the lessons that fed the candidate. */
+    private val lessonStore: LessonStore? = null,
+) {
 
     /** Created by the approval card, never by a genome, a hook or the agent. */
     data class Approval(val approvedBy: String, val approvedAt: Long = System.currentTimeMillis()) {
@@ -122,6 +127,10 @@ class PromotionGate(private val store: GenomeStore, private val archive: Archive
             previous?.let { history.setStatus(it, ArchiveStatus.ARCHIVED) }
             if (entry != null) history.setStatus(genomeId, ArchiveStatus.ACTIVE)
         }
+        // Lessons (P15): credit the lessons that fed this candidate's
+        // prompt. Best-effort — a lesson bookkeeping failure must
+        // never fail a promotion the person already approved.
+        lessonStore?.let { runCatching { it.markPromoted(genomeId) } }
         genome
     }
 

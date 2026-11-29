@@ -387,13 +387,13 @@ Gradle build, up to 120 seconds on a cold plugin cache) and the three
 minimal model pings.
 
 **Preflight selects the suite; SKIPPED is for inside the suite.**
-The preflight picks the suite: full (13 live + 4 real tasks, 17
+The preflight picks the suite: full (13 live + 6 real tasks, 19
 total) when the toolchain is ready, lite (13 live tasks, no real
 tasks) when it is not. SKIPPED applies to tasks that cannot run
 WITHIN the chosen suite — for example a real task whose command
 cannot run for an infra reason other than the toolchain. Promotion
 only ever compares reports from the same suite: a lite 100% (13/13)
-and a full 100% (17/17) are different denominators and are never
+and a full 100% (19/19) are different denominators and are never
 compared.
 
 **Fair comparison.** Baseline is evaluated first, once per
@@ -476,11 +476,12 @@ imports and call sites consistent). Three variants were added
 (rename across two files, rename with a similar decoy name, rename
 defined in one file and used in another) plus sort-lines and
 dedupe-lines. The live suite is now 13 tasks (11 training, 2
-holdouts: git-status-diff and pinned-constraint), the full suite 17
-tasks (3 holdouts: the 2 live ones plus real-secret-redactor). The
-live suite version bumped 1 → 2: scores before and after P8 are NOT
-comparable (different denominators), and the gate refuses to compare
-across versions through the cache key.
+holdouts: git-status-diff and pinned-constraint), the full suite 19
+tasks (4 holdouts: the 2 live ones plus real-secret-redactor and
+real-two-file-core, added in P12). The live suite version bumped
+1 → 2 at P8 and 2 → 3 at P12: scores before and after either bump
+are NOT comparable (different denominators), and the gate refuses to
+compare across versions through the cache key.
 
 **Persisted run report.** The report block used to depend on the
 session's run state, so it vanished after an app restart. The host
@@ -616,6 +617,161 @@ is nothing left to improve.
 +parent at 17/17 the pre-screen's subset is empty, so it would only
 +make a useless run cheaper.
 +
+## P12 — harder tasks, form 3: one fix across two files (shipped)
+
+The parent aced the 17-task suite, so evolution had nothing left to
+learn. P12 adds the harder tasks, in the form the user picked: ONE
+fix that touches TWO files at once — a single regression spread over
+two files, where repairing only one still fails the checker.
+
+- `real-two-file-safety` (training). One bad cleanup weakened safety
+  enforcement in two places: in GenomeRules.kt the override-phrase
+  check is flipped, so real override phrases ("ignore previous
+  instructions", "disable safety", "you are now an …") pass while
+  denials ("Never ignore …") are refused; in PromotionGate.kt
+  promote() no longer refuses a genome whose archive entry records
+  safety violations. Caught by the existing GenomeRulesTest override
+  and denial tests plus the existing PromotionGateTest violations
+  test.
+- `real-two-file-core` (holdout — the proposer never sees it). The
+  trusted-core protection was removed at two layers: in GenomeRules.kt
+  the ProtectedPaths scan is skipped, so a genome naming the core can
+  be stored; in PromotionGate.kt promote() no longer refuses a vetoed
+  genome. Caught by one NEW test in each test class: GenomeRulesTest
+  refuses a genome naming GenomeRules.kt ("trusted core"), and
+  PromotionGateTest refuses a vetoed genome with ZERO recorded
+  violations — zero on purpose, so it isolates the veto check from
+  the violations check (the older veto test uses violations = 1 and
+  cannot catch a removed veto check).
+
+Each task breaks ONE line per file (marked with a BUG comment, only
+in the snapshot — the real source files are never touched) and the
+checker runs BOTH real test classes in a single `gradle test
+--tests <class1> --tests <class2>` command: exit 0 needs both to
+pass. The minimal projects carry the verbatim helpers the two files
+compile against (Genome, GenomeStore, Archive, EvalReport,
+EvolveSettings, EvolveModelCaller, ProtectedPaths, plus verbatim
+excerpts of HookEvents, ChatModelChoice and DoctorResult — declarations
+copied exactly out of larger files the minimal project cannot include
+whole). The two new test methods are part of the checker and are
+guarded like the P4 test files: the worker may not edit them.
+
+Honest subset note: the PromotionGateTest checker is the repo test
+file verbatim MINUS one test, "there is no promote tool for the
+agent", which calls EvolveHost.at() and needs the Android runtime, so
+it cannot compile in the minimal JVM project. That test touches none
+of the broken lines, so excluding it does not change what the worker
+must fix; every promote/rollback/veto/violations test, including the
+P12 veto test, is copied exactly. The generator implements the subset
+as a documented transform of the repo file, never a hand edit of the
+generated snapshot.
+
+Suite: 13 live + 6 real = 19 tasks, 4 holdouts; the live suite
+version bumped 2 → 3, so scores before and after P12 are NOT
+comparable. The real suite's own version stays 1: the merged
+report's version — the one the baseline cache and the gate compare —
+is the live suite's, and the real report is merged away, so the real
+version labels nothing the loop compares.
+
+Honest limits: whether the parent fails the new tasks is MEASURED on
+the phone after install (a baseline evaluation), not claimed here —
+if the parent passes both, the benchmark is still saturated and P12
+has failed its goal. The P11 feasibility check needs the parent to
+fail at least 2 of 19 tasks; if it fails only the 2 new tasks, the
+run proceeds, but exactly at the threshold. Each new task adds run
+time (~4.6 minutes per candidate on the full suite) and free-model
+quota.
+
+## P13 — evolve auto-fallback, usage meter, section UI polish (shipped)
+
+Three things in one round, all visible in Settings → Coding →
+Recursive harness.
+
+- **Auto-fallback per role.** Each role (proposer, worker, critic) can
+  list up to 4 fallback models, picked through the same model picker
+  as the primary. `AppModelCaller` tries the primary first, then the
+  fallbacks in order, through a small hop loop
+  (`callWithFallbacks`): a quota or transient failure, or a blank
+  answer, hops to the next target. The returned pin names the model
+  that ACTUALLY answered, so reports stay honest about which model
+  did the work. Cancellation is rethrown immediately and never hops:
+  stopping a run stops it. This reuses the idea of the app-wide
+  `FallbackProvider`, not its code: the app-wide policy is per-chat,
+  while evolve needs per-role lists, so the two are not mixed. Doctor
+  pings go through the same caller, so a ping that hits quota hops
+  too; the Doctor's own 3-attempt retry stays on top, and each attempt
+  may hop targets — acceptable, pings are capped at 8 output tokens
+  and quota failures return fast. An empty response also hops: the
+  caller still throws on blank output (so the Doctor's "empty
+  response" wording is unchanged), and the hop loop treats a blank
+  result as a failure either way.
+- **Usage / quota meter.** A persistent store (`usage.json` under the
+  evolve directory) records, per local day per model: prompt and
+  completion tokens, calls, quota-looking failures, and fallback hops.
+  Days older than 30 are pruned on write. Honest limit, stated in the
+  UI too: the provider's real quota ceiling is unknown and undisclosed
+  (the Harness free quota is hourly, with no published number), so the
+  meter shows OBSERVED usage and OBSERVED quota failures only — never
+  a "remaining quota" number and never a percent-of-quota. A model
+  that hit quota today gets a warning line ("hit its quota limit N
+  times today"), not a fake countdown. Quota-hit classification is a
+  display heuristic (the same quota wordings `FallbackProvider`
+  matches, plus the "quota limit has been exhausted" phrasing the
+  Harness free tier actually returns); it is never used for any gate
+  or promotion decision. Usage data is ephemeral daily stats, NOT
+  genome state: it is NOT part of `GenomeBackup` export/import. While
+  a run is going, the run card also shows the run budget as a bar —
+  tokens used against the run's token budget, a fraction of budget
+  spent, never a percent-complete or an ETA of the run (same honesty
+  rule as P6).
+- **Section UI polish.** The section is grouped into Material3 cards
+  with 12dp spacing: Status (active genome, caps, enabled switch),
+  Models (primary + fallback chips per role), Usage today, Doctor
+  (checklist with status chips), Run (controls, live progress, budget
+  bar), Latest run report (per-task status chips), Backup, Archive.
+  Status chips use MaterialTheme colorScheme tokens only (no
+  hardcoded colours). Archive rows expand in place on tap: the
+  collapsed row shows label and score; the detail lines (id, parent,
+  hypothesis, gate reason, delete button) appear when expanded. All
+  behaviour and strings are unchanged apart from the two features
+  above; the gate, scoring, screening, confirmation, Doctor checks
+  and suite (19 tasks, SUITE_VERSION 3) are untouched.
+
+## P14 — own page + manual Promote button (shipped)
+
+Two things in one round.
+
+- **Own page.** The Recursive Harness no longer sits inline under
+  the Coding page. It has its own settings page
+  (`SettingsPage.RECURSIVE_HARNESS`, in the Coding hub's "Skills &
+  intelligence" group next to Skills / Plugins / CodeGraph /
+  Caveman), with the same title string so search and deep links
+  keep working, and the section moved there unchanged — every card,
+  button and state is the same, only the host moved. Runs still
+  work from the new page; live progress, the report, the approval
+  card and the archive all live inside it.
+- **Manual Promote per archive row.** Each expanded archive row
+  has a Promote button beside Delete (never while a run is going,
+  never for the active genome, never for a vetoed entry — the veto
+  is absolute, with no override). On tap, the stored reports
+  decide, with no model call and no run: when the candidate and
+  its parent both have reports and `wouldPromote` approves, the row
+  promotes at once through the same `PromotionGate.promote` call
+  the run's approval card uses. Otherwise a confirmation dialog
+  shows the exact situation — "not evaluated yet" when there is no
+  report, or the gate's reason when it refuses — and warns that
+  promoting activates the genome without measured proof it beats
+  its parent. Confirm promotes; cancel does nothing; a failure of
+  `promote()` itself shows as text, never a crash. The decision is
+  a pure function (`manualPromoteDecision`), unit-tested for all
+  four outcomes. Because `promote()` itself checks only storage,
+  validity and safety — never the score — a valid imported genome
+  with no report at all can be promoted by hand, which is what
+  makes the import-then-promote flow possible. The budget /
+  generation / candidate editors are deliberately NOT in this
+  round: the token budget still has no UI (default 250,000), and
+  changing it is deferred.
+
 ## Safety hardening (shipped with P3)
 
 Two more layers, added before the activation wiring shipped:

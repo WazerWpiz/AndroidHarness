@@ -18,7 +18,10 @@ import com.androidharness.app.data.MemorySection
 import com.androidharness.app.data.db.MemoryEntity
 import com.androidharness.app.ui.settings.MemoryEditDialog
 import com.androidharness.app.ui.settings.sectionLabel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.androidharness.app.evolve.LessonSignalKind
 import com.androidharness.app.ui.common.TextButton
 
 /** A saved/updated receipt only. Supplied-memory metadata stays out of the transcript. */
@@ -88,6 +91,16 @@ internal fun ChatMemoryReceipt(messages: List<ChatMessage>, container: AppContai
                     try {
                         container.memory.update(memory, draft.text, draft.folder.category, draft.scope, draft.projectId, draft.section,
                             folder = draft.folder.folder, keywords = draft.keywords, triggerOnly = draft.triggerOnly)
+                        // A memory edit is a correction (P15): the user
+                        // rewrote what the agent stored. Recorded
+                        // best-effort — a failure is swallowed, never shown.
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                container.evolveHost.lessonStore.recordSignal(
+                                    LessonSignalKind.MEMORY_EDIT, memory.id, draft.text,
+                                )
+                            }
+                        }
                         editing = null
                     }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -106,7 +119,20 @@ internal fun ChatMemoryReceipt(messages: List<ChatMessage>, container: AppContai
                     if (!saving && !busy) {
                         saving = true
                         scope.launch {
-                            try { container.memory.remove(memory.id); deleting = null }
+                            try {
+                                container.memory.remove(memory.id)
+                                // A memory delete is a correction (P15):
+                                // the user removed what the agent stored.
+                                // Recorded best-effort, never shown.
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        container.evolveHost.lessonStore.recordSignal(
+                                            LessonSignalKind.MEMORY_DELETE, memory.id, memory.text,
+                                        )
+                                    }
+                                }
+                                deleting = null
+                            }
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Exception) { error = e.message; deleting = null }
                             finally { saving = false }

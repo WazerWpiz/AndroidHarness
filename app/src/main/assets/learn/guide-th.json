@@ -6088,6 +6088,77 @@
         "ui/settings/AssistantSetupSection.kt"
       ],
       "keywords": "assistant ผู้ช่วย ผู้ช่วยดิจิทัล แอป เปิดปิด โฮม มุม ปัด หน้าจอ ภาพหน้าจอ overlay เหนือแอปอื่น"
+    },
+    {
+      "id": "recursive-harness",
+      "category": "code",
+      "title": "Evolve the assistant with the Recursive Harness",
+      "summary": "Let the harness propose small changes to the assistant's instructions, score them on real tasks, and keep only the ones that beat the current genome — with your approval.",
+      "location": "Settings → Coding → Recursive harness.",
+      "before": [
+        "The harness changes instructions, skills, hooks, and agent profiles. It never changes the model's weights.",
+        "A run takes a while and spends free-model quota. Check the token budget before you start."
+      ],
+      "steps": [
+        {
+          "body": "From Settings, open Coding, then Recursive harness. The page shows the active genome, the models for each evolve role, usage today, and the archive.",
+          "title": "Open the Recursive Harness page"
+        },
+        {
+          "body": "Choose Run one evolution. The proposer suggests a candidate genome, the worker and critic score it on the fixed task suite, and the report shows the training and holdout results. You can stop a run at any time.",
+          "title": "Run one evolution"
+        },
+        {
+          "body": "The report shows each candidate, its score on training and holdout tasks, and whether it met the promotion bar. A candidate only qualifies when it beats its parent on both.",
+          "title": "Read the latest run report"
+        },
+        {
+          "body": "Choose Export genomes and save the JSON file outside the app. A reinstall can wipe the genomes stored on the device; the backup restores them.",
+          "title": "Export a backup before changing anything"
+        },
+        {
+          "body": "Choose Import genomes and pick a backup file. Open the genome's row in the archive and choose Promote to make it active. A genome that has not been evaluated yet shows a warning: its score is unknown, and promoting it trusts the author, not a measurement. You can roll back by promoting the previous genome again.",
+          "title": "Import and promote a genome by hand"
+        }
+      ],
+      "outcome": "The active genome is the one you chose, and every future run starts from it.",
+      "limits": [
+        "A score only measures the fixed task suite. A genome can pass every benchmark task and still fail on a new kind of work.",
+        "Free models are slow and quota-limited. A full run can take an hour or more, and the quota ceiling is not published, so the usage meter shows observed use only.",
+        "The harness is not fine-tuning: the model weights stay frozen, so it cannot make the model smarter than the model itself."
+      ],
+      "fixes": [
+        {
+          "problem": "A run is stuck on Checking",
+          "solution": "A free model can hang without answering and the Doctor ping has no timeout. Stop the run and try again, or change the evolve role models."
+        },
+        {
+          "problem": "The report says the benchmark is saturated",
+          "solution": "The active genome already passes every task, so the run is blocked unless you choose Run anyway."
+        },
+        {
+          "problem": "A genome disappears after a reinstall",
+          "solution": "Genomes live in the app's private storage. Restore them from an exported backup with Import genomes."
+        }
+      ],
+      "related": [
+        "skills",
+        "code-intelligence"
+      ],
+      "actions": [
+        {
+          "kind": "settings",
+          "label": "Open Recursive harness",
+          "target": "RECURSIVE_HARNESS"
+        }
+      ],
+      "sources": [
+        "evolve/Genome.kt",
+        "evolve/PromotionGate.kt",
+        "evolve/GenomeBackup.kt",
+        "ui/settings/RecursiveHarnessSection.kt"
+      ],
+      "keywords": ""
     }
   ]
 }

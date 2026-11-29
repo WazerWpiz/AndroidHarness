@@ -67,6 +67,8 @@ Genome schema:
         recurringHints: List<String> = emptyList(),
         /** Why the parent's latest report is INVALID, when it is: the scores are then absent on purpose. */
         parentReportInvalid: String? = null,
+        /** Lessons from the user's corrections (P15): at most 5, newest first, as plain text. */
+        lessons: List<String> = emptyList(),
     ): String = buildString {
         append("Parent genome (JSON):\n")
         append(parent.canonical())
@@ -119,6 +121,15 @@ Genome schema:
         if (recurringHints.isNotEmpty()) {
             append("\nRecurring failure patterns mined from past runs (redacted, counted phrases only):\n")
             recurringHints.forEach { append("- ").append(it).append('\n') }
+        }
+        if (lessons.isNotEmpty()) {
+            // Lessons from real use (P15): each one means the user
+            // corrected this twice or more. They are weak signals —
+            // a hint, not a fact — so the candidate may use them to
+            // avoid a repeated mistake, but must never treat them as
+            // a measured result.
+            append("\nLessons from the user's corrections (each corrected twice or more — hints, not facts):\n")
+            lessons.forEach { append("- ").append(it).append('\n') }
         }
         append("\nWrite the new genome now, as exactly one JSON object.")
     }
@@ -239,8 +250,10 @@ Genome schema:
         store: GenomeStore? = null,
         /** Why the parent's latest report is INVALID, when it is (see [promptFor]). */
         parentReportInvalid: String? = null,
+        /** Lessons from the user's corrections (P15): at most 5, newest first, as plain text. */
+        lessons: List<String> = emptyList(),
     ): Proposed {
-        val user = promptFor(parent, parentReport, archive, trainingTasks, recurringHints, parentReportInvalid)
+        val user = promptFor(parent, parentReport, archive, trainingTasks, recurringHints, parentReportInvalid, lessons)
         var result = try {
             caller.complete(EvolveRole.PROPOSER, SYSTEM, user)
         } catch (e: CancellationException) {
