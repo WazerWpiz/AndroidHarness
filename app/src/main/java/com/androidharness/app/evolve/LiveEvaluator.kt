@@ -49,7 +49,8 @@ enum class VerdictSource { DETERMINISTIC, CRITIC }
  */
 object LiveEvaluator {
     const val SUITE_ID = "evolve-live-v1"
-    const val SUITE_VERSION = 3
+    /** P17: 3 tasks added (aggregate-labels, pair-join, small-aggregate) — 16 live, 22 total. Scores from v3 are not comparable. */
+    const val SUITE_VERSION = 4
     const val MAX_ROUNDS = 3
 
     /** One task attempt plus up to this many retries when the outcome is ERROR (infra). */
@@ -299,6 +300,54 @@ object LiveEvaluator {
             },
             verdict = VerdictSource.CRITIC,
         ),
+        LiveTask(
+            "aggregate-labels", "Count entries per category in a long file", false,
+            "The workspace has entries.txt with 200 entries, one per line, each starting with a category (alpha, beta, gamma or delta). Write counts.txt with one line per category: \"<category>: N\", sorted alphabetically by category. The file is too long to read in one go: count it in pieces and add the partial counts up.",
+            { dir ->
+                val categories = listOf("alpha", "beta", "gamma", "delta")
+                File(dir, "entries.txt").writeText(
+                    (1..200).joinToString("\n") { i ->
+                        "${categories[(i - 1) % categories.size]}: entry $i ${"filler ".repeat(6)}".trimEnd()
+                    },
+                )
+            },
+            { dir ->
+                val counts = File(dir, "counts.txt")
+                if (!counts.isFile) "counts.txt was not created"
+                else {
+                    val got = lines(counts).map { it.trim() }.filter { it.isNotBlank() }
+                    val want = listOf("alpha: 50", "beta: 50", "delta: 50", "gamma: 50")
+                    if (got != want) "counts.txt is $got, expected $want" else null
+                }
+            },
+        ),
+        LiveTask(
+            "pair-join", "Join two files on a shared key", true,
+            "The workspace has left.txt and right.txt, each with 30 lines of the form \"<key>: <value>\" sharing the same keys k01-k30. Write joined.txt with one line per key, in key order: \"<key>: <left value>, <right value>\".",
+            { dir ->
+                File(dir, "left.txt").writeText((1..30).joinToString("\n") { "k%02d: a%02d".format(it, it) })
+                File(dir, "right.txt").writeText((1..30).joinToString("\n") { "k%02d: b%02d".format(it, it) })
+            },
+            { dir ->
+                val joined = File(dir, "joined.txt")
+                if (!joined.isFile) "joined.txt was not created"
+                else {
+                    val got = lines(joined)
+                    val want = (1..30).map { "k%02d: a%02d, b%02d".format(it, it, it) }
+                    if (got != want) "joined.txt has ${got.size} lines, expected the 30 joined lines in key order" else null
+                }
+            },
+        ),
+        LiveTask(
+            "small-aggregate", "Sum ten numbers in one call", false,
+            "The workspace has nums.txt with 10 numbers, one per line. Write total.txt with a single line: \"total: N\" where N is the sum of all ten numbers. Answer in one call: the file is small, do not split it.",
+            { dir -> File(dir, "nums.txt").writeText(listOf(3, 7, 2, 9, 4, 6, 1, 8, 5, 10).joinToString("\n")) },
+            { dir ->
+                val total = File(dir, "total.txt")
+                if (!total.isFile) "total.txt was not created"
+                else if (total.readText().trim() != "total: 55") "total.txt is \"${total.readText().trim()}\", expected \"total: 55\"" else null
+            },
+        ),
     )
 
     /** The only view a proposer or diagnosis ever receives. Holdout is absent. */
@@ -312,10 +361,199 @@ object LiveEvaluator {
         val out = linkedMapOf<String, String>()
         Regex("```([^\\n`]+)\\n([\\s\\S]*?)```").findAll(text).forEach { match ->
             val path = match.groupValues[1].trim()
+            // A ```subcall block is a sub-call request, not a file —
+            // parseSubcallBlocks owns it.
+            if (path == "subcall") return@forEach
             if (path.isBlank() || path.startsWith("/") || ".." in path.split('/')) return@forEach
             out[path] = match.groupValues[2]
         }
         return out
+    }
+
+    /** One file a sub-call may read: a path, optionally cut to 1-based inclusive line range. */
+    data class SubcallFile(val path: String, val startLine: Int? = null, val endLine: Int? = null)
+
+    /** One sub-call request from a worker: a self-contained instruction plus the slices it may read. */
+    data class SubcallRequest(val instruction: String, val files: List<SubcallFile>)
+
+    /**
+     * Parses ```subcall blocks:
+     * ```
+     * ```subcall
+     * instruction: <what to do, self-contained>
+     * files:
+     * - entries.txt:1-50
+     * - other.txt
+     * ```
+     * ```
+     * A block without an instruction or without a readable file
+     * reference is skipped, never an error — the parent worker is
+     * told in its feedback. Paths escaping the task dir are refused
+     * with the same rule as [parseFileBlocks].
+     */
+    fun parseSubcallBlocks(text: String): List<SubcallRequest> {
+        val out = mutableListOf<SubcallRequest>()
+        Regex("```subcall\\n([\\s\\S]*?)```").findAll(text).forEach { match ->
+            val body = match.groupValues[1]
+            val lines = body.lines()
+            val filesAt = lines.indexOfFirst { it.trim() == "files:" }
+            val instructionLines = if (filesAt < 0) lines else lines.subList(0, filesAt)
+            val instruction = instructionLines.joinToString("\n")
+                .substringAfter("instruction:", "")
+                .trim()
+            if (instruction.isBlank()) return@forEach
+            val files = mutableListOf<SubcallFile>()
+            if (filesAt >= 0) {
+                lines.subList(filesAt + 1, lines.size).forEach { raw ->
+                    val ref = raw.trim().removePrefix("-").trim()
+                    if (ref.isBlank() || ref.startsWith("/") || ".." in ref.split('/')) return@forEach
+                    val rangeAt = ref.lastIndexOf(':')
+                    if (rangeAt < 0) {
+                        files += SubcallFile(ref)
+                        return@forEach
+                    }
+                    val path = ref.substring(0, rangeAt).trim()
+                    val range = ref.substring(rangeAt + 1).trim()
+                    val parts = range.split('-').map { it.toIntOrNull() }
+                    if (parts.size != 2 || parts[0] == null || parts[1] == null) return@forEach
+                    val start = parts[0]!!
+                    val end = parts[1]!!
+                    if (path.isBlank() || path.startsWith("/") || ".." in path.split('/')) return@forEach
+                    if (start < 1 || end < start) return@forEach
+                    files += SubcallFile(path, start, end)
+                }
+            }
+            if (files.isNotEmpty()) out += SubcallRequest(instruction, files)
+        }
+        return out
+    }
+
+    /**
+     * The system prompt for a nested (sub-call) worker — COMPRESSED,
+     * deliberately NOT [workerSystem]: it carries the task instruction
+     * and the output format only. The full genome text (instructions
+     * and skills) is never sent down: the parent already decided the
+     * decomposition, the child only executes one piece, and resending
+     * the genome per sub-call would multiply the token cost. Proposer
+     * and critic still get the full genome; only depth ≥ 1 workers
+     * get this prompt.
+     */
+    internal fun subcallSystem(depth: Int, maxDepth: Int): String = buildString {
+        append("You are a coding subagent working on one piece of a larger task. ")
+        append("Follow ONLY the instruction in the task message; do not invent extra work. ")
+        append("You change files ONLY by outputting each changed file in its own fenced block:\n")
+        append("```<relative path>\n<full new contents>\n```\n")
+        append("Output only those blocks, no prose. Never touch files outside the workspace. ")
+        append("You are working at recursion depth ").append(depth).append(" of ").append(maxDepth).append(". ")
+        if (depth < maxDepth) {
+            append("You may split this piece further with ```subcall blocks (instruction: + files: with path or path:START-END), ")
+            append("but only when the piece still does not fit in one call.")
+        } else {
+            append("Do not split further: answer directly.")
+        }
+    }
+
+    /** One slice of a task file, read from [dir] for a sub-call, capped like describeFiles. */
+    private fun readSlice(dir: File, ref: SubcallFile): String? {
+        val file = File(dir, ref.path)
+        if (!file.isFile) return null
+        val all = file.readLines()
+        val from = (ref.startLine ?: 1).coerceIn(1, all.size + 1)
+        val to = (ref.endLine ?: all.size).coerceIn(0, all.size)
+        if (from > to) return ""
+        return all.subList(from - 1, to).joinToString("\n").take(8_000)
+    }
+
+    /** Remaining sub-calls for one task, shared across depths: the cap is per task, not per level. */
+    private class SubcallBudget(var remaining: Int)
+
+    private data class SubcallOutcome(val notes: String, val tokens: Long)
+
+    /**
+     * Runs a worker's sub-call requests as nested worker calls
+     * (genome's decomposition, harness's execution). Each nested call
+     * gets the compressed [subcallSystem] prompt plus the instruction
+     * and its file slices — never the genome text. Nested file blocks
+     * are applied to the same task dir; nested sub-calls recurse while
+     * [depth] allows. A failed nested call never fails the task: it is
+     * reported in [SubcallOutcome.notes] and the parent continues —
+     * with a jittered backoff ([retryWaitMs] pattern) when the failure
+     * smells like a rate limit, so a throttled provider is not
+     * hammered with an immediate re-fire.
+     */
+    private suspend fun executeSubcalls(
+        dir: File,
+        caller: EvolveModelCaller,
+        requests: List<SubcallRequest>,
+        depth: Int,
+        budget: SubcallBudget,
+        settings: EvolveSettings,
+        delayFn: suspend (Long) -> Unit,
+    ): SubcallOutcome {
+        if (requests.isEmpty()) return SubcallOutcome("", 0L)
+        if (depth >= settings.maxRecursiveDepth) {
+            return SubcallOutcome(
+                "sub-calls refused: max recursion depth ${settings.maxRecursiveDepth} reached.",
+                0L,
+            )
+        }
+        val notes = StringBuilder()
+        var tokens = 0L
+        var attempt = 0
+        for (request in requests) {
+            if (budget.remaining <= 0) {
+                notes.append("sub-call cap reached (${settings.maxSubcallsPerTask} per task): remaining sub-calls skipped. ")
+                break
+            }
+            budget.remaining--
+            attempt++
+            var readable = false
+            val slices = buildString {
+                request.files.forEach { ref ->
+                    val slice = readSlice(dir, ref)
+                    if (slice == null) {
+                        append("=== ").append(ref.path).append(" (not found) ===\n")
+                    } else {
+                        readable = true
+                        append("=== ").append(ref.path)
+                        if (ref.startLine != null) append(':').append(ref.startLine).append('-').append(ref.endLine)
+                        append(" ===\n").append(slice).append('\n')
+                    }
+                }
+            }
+            if (!readable) {
+                notes.append("sub-call skipped: none of its files exist. ")
+                continue
+            }
+            val user = request.instruction + "\n\nFiles:\n" + slices
+            val call = try {
+                caller.complete(EvolveRole.WORKER, subcallSystem(depth + 1, settings.maxRecursiveDepth), user)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val wait = retryWaitMs(e.message ?: "", attempt) + kotlin.random.Random.nextLong(0, 500)
+                delayFn(wait)
+                notes.append("sub-call failed: ${e.message}. ")
+                continue
+            }
+            tokens += call.promptTokens + call.completionTokens
+            val blocks = parseFileBlocks(call.text)
+            blocks.forEach { (path, contents) ->
+                File(dir, path).apply { parentFile?.mkdirs(); writeText(contents) }
+            }
+            val nested = parseSubcallBlocks(call.text)
+            var nestedNotes = ""
+            if (nested.isNotEmpty()) {
+                val nestedOutcome = executeSubcalls(dir, caller, nested, depth + 1, budget, settings, delayFn)
+                tokens += nestedOutcome.tokens
+                nestedNotes = nestedOutcome.notes
+            }
+            notes.append("sub-call: ")
+            if (blocks.isEmpty()) notes.append("produced no file blocks. ")
+            else notes.append("wrote ${blocks.keys.joinToString(", ")}. ")
+            if (nestedNotes.isNotBlank()) notes.append(nestedNotes).append(' ')
+        }
+        return SubcallOutcome(notes.toString().trim(), tokens)
     }
 
     private fun workerSystem(genome: Genome): String = buildString {
@@ -378,6 +616,8 @@ object LiveEvaluator {
         task: LiveTask,
         dir: File,
         caller: EvolveModelCaller,
+        settings: EvolveSettings = EvolveSettings.DEFAULT,
+        delayFn: suspend (Long) -> Unit = { delay(it) },
     ): TaskOutcome {
         val before = describeFiles(dir)
         var reason: String? = null
@@ -389,6 +629,10 @@ object LiveEvaluator {
         var workerModel = ""
         var criticPin = ""
         var lastWorkerText: String? = null
+        // One sub-call budget per task, shared across rounds and
+        // depths: the cap is 4 per task, not 4 per round.
+        val subcallBudget = SubcallBudget(settings.maxSubcallsPerTask)
+        var subcallNotes = ""
         while (rounds < MAX_ROUNDS) {
             rounds++
             val user = buildString {
@@ -415,13 +659,24 @@ object LiveEvaluator {
             if (call.model.isNotBlank()) workerModel = call.model
             lastWorkerText = call.text
             val blocks = parseFileBlocks(call.text)
-            if (blocks.isEmpty()) {
+            val subcalls = parseSubcallBlocks(call.text)
+            if (blocks.isEmpty() && subcalls.isEmpty()) {
                 reason = "worker produced no file blocks"
                 feedback = "You produced no file blocks. Output each changed file as ```<relative path>\n<full new contents>\n``` and nothing else."
                 continue
             }
             blocks.forEach { (path, contents) ->
                 File(dir, path).apply { parentFile?.mkdirs(); writeText(contents) }
+            }
+            // P17: the worker's sub-calls run now, as nested worker
+            // calls on the same task dir; their file blocks land before
+            // the checker runs, and their summary joins the feedback.
+            if (subcalls.isNotEmpty()) {
+                val outcome = executeSubcalls(dir, caller, subcalls, 0, subcallBudget, settings, delayFn)
+                workerTokens += outcome.tokens
+                if (outcome.notes.isNotBlank()) {
+                    subcallNotes = (subcallNotes + " " + outcome.notes).trim()
+                }
             }
             reason = runCatching { task.check(dir) }.getOrElse { e ->
                 return TaskOutcome(
@@ -439,7 +694,7 @@ object LiveEvaluator {
                 )
             }
             if (reason == null) break
-            feedback = reason
+            feedback = reason + if (subcallNotes.isNotBlank()) " Sub-calls: $subcallNotes" else ""
         }
         val detail: String
         var passed = reason == null
@@ -459,6 +714,7 @@ object LiveEvaluator {
         val trace = buildString {
             append("rounds=").append(rounds)
             lastWorkerText?.let { append("; worker output: ").append(it.take(1_200)) }
+            if (subcallNotes.isNotBlank()) append("; sub-calls: ").append(subcallNotes.take(500))
             append("; result: ").append(detail)
         }.take(MAX_TRACE_CHARS)
         return TaskOutcome(
@@ -484,6 +740,7 @@ object LiveEvaluator {
         workDir: File,
         seed: Int = 1,
         delayFn: suspend (Long) -> Unit = { delay(it) },
+        settings: EvolveSettings = EvolveSettings.DEFAULT,
     ): Pair<EvalReport, Pair<Long, Long>> {
         val started = System.currentTimeMillis()
         var workerTokens = 0L
@@ -499,7 +756,7 @@ object LiveEvaluator {
             var outcome: TaskOutcome
             while (true) {
                 attempt++
-                outcome = runTaskOnce(genome, task, dir, caller)
+                outcome = runTaskOnce(genome, task, dir, caller, settings, delayFn)
                 if (outcome.result.resolvedStatus != TaskStatus.ERROR || attempt >= MAX_ATTEMPTS) break
                 delayFn(retryWaitMs(outcome.result.detail, attempt))
             }

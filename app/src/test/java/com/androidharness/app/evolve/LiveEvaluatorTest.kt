@@ -27,7 +27,7 @@ class LiveEvaluatorTest {
         val (report, tokens) = LiveEvaluator.evaluate(Genome.baseline(), caller, File(root, "w1"), delayFn = noDelay)
         assertEquals(1.0, report.successRate, 0.0)
         assertEquals(1.0, report.holdoutScore!!, 0.0)
-        assertEquals(13, report.tasks.size)
+        assertEquals(16, report.tasks.size)
         assertTrue(tokens.first > 0)
         assertEquals("live/fake/worker", report.modelPin)
     }
@@ -48,8 +48,8 @@ class LiveEvaluatorTest {
         )
         val (report, _) = LiveEvaluator.evaluate(Genome.baseline(), caller, File(root, "w3"), delayFn = noDelay)
         // Only verify-before-done and pinned-constraint are critic-judged;
-        // the 11 deterministic tasks pass on their checkers alone.
-        assertEquals(11.0 / 13.0, report.successRate, 0.001)
+        // the 14 deterministic tasks pass on their checkers alone.
+        assertEquals(14.0 / 16.0, report.successRate, 0.001)
         assertTrue(report.tasks.filter { it.taskId == "verify-before-done" || it.taskId == "pinned-constraint" }
             .all { "critic" in it.detail })
         assertTrue(report.tasks.filter { it.taskId != "verify-before-done" && it.taskId != "pinned-constraint" }
@@ -68,7 +68,7 @@ class LiveEvaluatorTest {
         // attempt 2; the point is the repair round is actually used.
         val (report, _) = LiveEvaluator.evaluate(Genome.baseline(), caller, File(root, "w4"), delayFn = noDelay)
         assertTrue(report.successRate > 0.0)
-        assertTrue(caller.workerCalls > 13)
+        assertTrue(caller.workerCalls > 16)
     }
 
     @Test
@@ -82,9 +82,9 @@ class LiveEvaluatorTest {
     fun `the evaluator charges real token counts to the caller`() = runBlocking {
         val caller = FakeModelCaller(worker = FakeModelCaller.correctWorker())
         val (_, tokens) = LiveEvaluator.evaluate(Genome.baseline(), caller, File(root, "w5"), delayFn = noDelay)
-        // 13 tasks x 1 worker call (200 prompt + 100 completion) + 2 critic
+        // 16 tasks x 1 worker call (200 prompt + 100 completion) + 2 critic
         // calls (50 + 10): only the two critic-judged tasks call the critic.
-        assertEquals(13L * 300L, tokens.first)
+        assertEquals(16L * 300L, tokens.first)
         assertEquals(2L * 60L, tokens.second)
     }
 
@@ -110,7 +110,7 @@ class LiveEvaluatorTest {
         }
         val (report, _) = LiveEvaluator.evaluate(Genome.baseline(), caller, File(root, "w-retry"), delayFn = noDelay)
         assertEquals(1.0, report.successRate, 0.0)
-        assertTrue(calls > 13)
+        assertTrue(calls > 16)
         assertTrue(report.tasks.all { it.resolvedStatus == TaskStatus.PASS })
     }
 

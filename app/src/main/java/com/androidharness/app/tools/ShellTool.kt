@@ -12,6 +12,73 @@ import java.io.File
 
 private const val MAX_OUTPUT_CHARS = 100_000
 
+/**
+ * P17 (REPL-lite guard): a slicing command — the shell the genome
+ * skill uses to cut files before the model reads them — runs at most
+ * this long and returns at most this much. A heavy loop or regex
+ * cannot hang the agent turn, and a broad grep cannot flood the
+ * model with output. Applied where shell output returns to the
+ * model, never in the interactive terminal UI.
+ */
+internal const val SLICE_TIMEOUT_SEC = 10
+internal const val MAX_SLICE_LINES = 300
+internal const val MAX_SLICE_CHARS = 16_384
+
+/**
+ * Whether [command] only slices text: grep / ripgrep / sed / awk /
+ * head / tail / wc / sort / uniq / cut / jq, or a python one-liner
+ * (`python3 -c ...`), in any pipeline segment. Running a script
+ * (`python3 app.py`) is NOT slicing — it must keep its own timeout.
+ * A leading `timeout …` wrapper is skipped.
+ */
+internal fun isSliceCommand(command: String): Boolean {
+    val slicers = setOf(
+        "grep", "rg", "ripgrep", "sed", "awk", "gawk", "mawk",
+        "head", "tail", "wc", "sort", "uniq", "cut", "jq",
+    )
+    fun isSlicerSegment(tokens: List<String>): Boolean {
+        val head = tokens.dropWhile { it == "timeout" || it.toIntOrNull() != null || it.startsWith("-") }
+        val first = head.firstOrNull()?.substringAfterLast('/') ?: return false
+        if (first in slicers) return true
+        if (first == "python" || first == "python3") {
+            return head.getOrNull(1) == "-c"
+        }
+        return false
+    }
+    return command.split('|').any { segment ->
+        isSlicerSegment(segment.trim().split(Regex("\\s+")).filter { it.isNotEmpty() })
+    }
+}
+
+/**
+ * Cuts slicing output to the first 300 lines / 16KB, and says so in
+ * an explicit last line carrying the original line count — so the
+ * agent narrows its filter instead of believing the file ends at
+ * line 300. A cut by characters (long lines) reports chars instead.
+ */
+internal fun truncateSliceOutput(text: String): String {
+    val lines = text.lines()
+    if (lines.size <= MAX_SLICE_LINES && text.length <= MAX_SLICE_CHARS) return text
+    val kept = StringBuilder()
+    var count = 0
+    for (line in lines) {
+        if (count >= MAX_SLICE_LINES) break
+        val piece = if (kept.isEmpty()) line else "\n$line"
+        if (kept.length + piece.length > MAX_SLICE_CHARS) {
+            val room = MAX_SLICE_CHARS - kept.length
+            if (room > 0) kept.append(piece.take(room))
+            break
+        }
+        kept.append(piece)
+        count++
+    }
+    return if (count >= MAX_SLICE_LINES) {
+        kept.toString() + "\n... [TRUNCATED: showing $count of ${lines.size} lines. Refine your grep/sed filter]"
+    } else {
+        kept.toString() + "\n... [TRUNCATED: showing ${kept.length} of ${text.length} chars. Refine your grep/sed filter]"
+    }
+}
+
 class ShellTool(
     private val linuxEnv: LinuxEnvironmentManager,
     private val router: ShellTierRouter,
@@ -26,7 +93,9 @@ class ShellTool(
         "access=\"root\" uses the direct root service, so both can be used in the same task. " +
         "If the active workspace is a picked folder (SAF), the command runs in the app's shell " +
         "workspace and a note is added. Returns the exit code plus captured stdout and stderr " +
-        "as separate sections; output written before a timeout is preserved."
+        "as separate sections; output written before a timeout is preserved. " +
+        "Slicing commands (grep, sed, python3, …) run at most 10 seconds and return at most " +
+        "300 lines / 16KB — narrow the filter instead of re-running a broad one."
     override val parametersSchema = Schema.obj(
         mapOf(
             "command" to Schema.string("The shell command to run."),
@@ -63,8 +132,12 @@ class ShellTool(
                 return@withContext ToolResult(false, deny)
             }
 
+            // P17 (REPL-lite guard): a slicing command never runs
+            // longer than 10 seconds, whatever timeout was asked for.
+            val slice = isSliceCommand(rawCommand)
             val timeoutSec = (args["timeout_seconds"]?.jsonPrimitive?.intOrNull ?: 120)
                 .coerceIn(1, 600)
+                .let { if (slice) minOf(it, SLICE_TIMEOUT_SEC) else it }
 
             // Auto-append --no-bin-links for npm install on shared storage (symlinks unsupported).
             val (command, notes) = if (remote != null) rawCommand to null else run {
@@ -112,8 +185,11 @@ class ShellTool(
                 "[SSH channel closed after ${timeoutSec}s timeout; inspect Termux before retrying modifying commands]\n"
                 else "[killed after ${timeoutSec}s timeout; output below is what was written before the kill]\n")
             sb.append("exit code: ").append(if (res.timedOut) "killed (timeout)" else if (hasSymlinkError && res.exitCode == 0) 1 else res.exitCode).append('\n')
-            val out = res.rawOutput.trimEnd()
-            val err = res.rawStderr.trimEnd()
+            // P17 (REPL-lite guard): slicing output is cut to 300
+            // lines / 16KB with an explicit marker; other commands keep
+            // the existing 100K cap below.
+            val out = res.rawOutput.trimEnd().let { if (slice) truncateSliceOutput(it) else it }
+            val err = res.rawStderr.trimEnd().let { if (slice) truncateSliceOutput(it) else it }
             if (out.isNotEmpty()) sb.append("stdout (JSON string): ").append(kotlinx.serialization.json.JsonPrimitive(out.truncated())).append('\n')
             if (err.isNotEmpty()) sb.append("stderr (JSON string): ").append(kotlinx.serialization.json.JsonPrimitive(err.truncated())).append('\n')
             if (out.isEmpty() && err.isEmpty()) sb.append("(no output)")

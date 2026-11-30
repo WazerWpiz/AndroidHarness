@@ -40,6 +40,19 @@ data class EvolveSettings(
      * listed, but the proposer never reads them.
      */
     val lessonsEnabled: Boolean = true,
+    /**
+     * P17: deepest nested worker call allowed (the root worker is
+     * depth 0, its sub-call is depth 1). 0 disables sub-calls
+     * entirely. Hard-capped at 2: a deeper chain compounds a bad
+     * decomposition (the RLM paper's Qwen result) instead of fixing it.
+     */
+    val maxRecursiveDepth: Int = 2,
+    /**
+     * P17: most sub-call blocks executed for one task, across all
+     * depths. Each sub-call is a full model call, so the cap is also
+     * a token guard: a bad decomposition cannot burn the budget.
+     */
+    val maxSubcallsPerTask: Int = 4,
 ) {
     fun choiceFor(role: EvolveRole): ChatModelChoice? = when (role) {
         EvolveRole.WORKER -> workerModel
@@ -67,6 +80,8 @@ data class EvolveSettings(
         workerFallbacks = normalizeFallbacks(workerModel, workerFallbacks),
         proposerFallbacks = normalizeFallbacks(proposerModel, proposerFallbacks),
         criticFallbacks = normalizeFallbacks(criticModel, criticFallbacks),
+        maxRecursiveDepth = maxRecursiveDepth.coerceIn(0, 2),
+        maxSubcallsPerTask = maxSubcallsPerTask.coerceIn(0, 8),
     )
 
     companion object {

@@ -342,6 +342,13 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
                         R.string.recursive_harness_import_done,
                         outcome.importedGenomes, outcome.importedReports, outcome.importedEntries, outcome.skippedGenomes,
                     ))
+                    if (outcome.recomputed.isNotEmpty()) {
+                        append(" ")
+                        append(context.getString(
+                            R.string.recursive_harness_import_recomputed,
+                            outcome.recomputed.take(3).joinToString("; "),
+                        ))
+                    }
                     if (outcome.refusedGenomes.isNotEmpty()) {
                         append(" ")
                         append(context.getString(
@@ -686,7 +693,7 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
                 }
                 // Toolchain (P7): what the test runner reports — never a claim
                 // that the toolchain was verified working. When it is missing,
-                // the run uses the lite suite (13 live tasks, no real tasks).
+                // the run uses the lite suite (16 live tasks, no real tasks).
                 Text(
                     stringResource(
                         if (toolchainReady) R.string.recursive_harness_toolchain_ready
@@ -940,7 +947,7 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
             }
 
             // (6) Full run report (P7, persisted in P8): one candidate at
-            // a time, at most 19 tasks — the promotable candidate when
+            // a time, at most 22 tasks — the promotable candidate when
             // there is one, else the newest archived candidate. The
             // candidate comes from the stored last-run pointer, so the
             // block is there after an app restart with no run this
@@ -966,6 +973,27 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // P17: the suite grew to 22 tasks (v4), so a v3
+                        // score and a v4 score are different denominators.
+                        Text(
+                            context.getString(
+                                R.string.recursive_harness_report_suite,
+                                candidate.suiteVersion,
+                                candidate.tasks.size,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (reportParent != null && reportParent!!.suiteVersion != candidate.suiteVersion) {
+                            Text(
+                                context.getString(
+                                    R.string.recursive_harness_report_suite_changed,
+                                    reportParent!!.suiteVersion,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (!candidate.valid) {
                             Text(
                                 context.getString(

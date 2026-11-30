@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
@@ -1674,7 +1675,12 @@ class AgentEngine(
                     val fullPrompt = start?.instructions?.takeIf(String::isNotBlank)?.let { "$prompt\n\n$it" } ?: prompt
                     val outcome = runSubagent(fullPrompt, title, call.id, connection.config, connection.apiKey, workspace, requestOptions, events,
                         registry, mode, sessionAllowedTools, sessionId, turnId,
-                        actionTools = !background && agentMode == AgentMode.ACT && cavemanSettings().subagentFullAccess)
+                        actionTools = !background && agentMode == AgentMode.ACT && cavemanSettings().subagentFullAccess,
+                        // P17: the depth rides the coroutine context — a
+                        // nested `task` call is one level deeper than the
+                        // subagent that made it (0 for the main agent).
+                        depth = (kotlin.coroutines.coroutineContext[SubagentDepth.Key]?.depth ?: 0) + 1,
+                        background = background)
                     if (!hooked) outcome else {
                         val stop = childContext!!.fire(com.androidharness.app.config.HookEvents.SUBAGENT_STOP, hookEvent)
                         stop.messages.forEach { events(AgentEvent.Notice(it)) }
@@ -2184,13 +2190,20 @@ class AgentEngine(
     // Subagents
     // ------------------------------------------------------------------
 
+    /**
+     * The tools a subagent sees. `task` is included only when this
+     * subagent may itself spawn (P17: recursion on, below the max
+     * depth, not a background run) — otherwise the old non-recursive
+     * filter applies exactly as before.
+     */
     private fun subagentTools(
         registry: com.androidharness.app.tools.ToolRegistry,
         ctx: ToolContext,
         actionTools: Boolean,
+        canSpawn: Boolean = false,
     ): List<com.androidharness.app.llm.ToolSchema> =
         registry.schemas(readOnlyOnly = !actionTools, context = ctx).filter {
-            it.name != "ask_user" && it.name != "task" && it.name != "remember" && !it.name.startsWith("subagent_")
+            it.name != "ask_user" && (canSpawn || it.name != "task") && it.name != "remember" && !it.name.startsWith("subagent_")
         }
 
     /**
@@ -2217,6 +2230,10 @@ class AgentEngine(
         sessionId: String,
         turnId: String,
         actionTools: Boolean,
+        /** Recursion depth of this run: 1 is the main agent's direct subagent, 2 its sub-sub-agent. */
+        depth: Int = 0,
+        /** Background runs are read-only and never spawn. */
+        background: Boolean = false,
     ): ToolResult {
         var config = config
         suspend fun step(line: String) = emitEvent(AgentEvent.SubagentStep(parentCallId, line))
@@ -2228,6 +2245,14 @@ class AgentEngine(
         // Subagent answers are folded back into the parent's context, so the
         // reply style applies here too. Code, paths and quoted errors stay exact.
         val caveman = cavemanSettings()
+        // P17: whether this subagent may spawn its own. The limits are
+        // code + Settings, never the genome — and the genome text is
+        // deliberately NOT passed down: a sub-call gets its task
+        // instruction plus minimal rules (amendment 4), so a deep chain
+        // does not re-send the genome on every level.
+        val maxDepth = SubagentRecursion.effectiveMaxDepth(caveman.maxRecursiveDepth)
+        val maxSubcalls = SubagentRecursion.effectiveMaxSubcallsPerTurn(caveman.maxSubcallsPerTurn)
+        val canSpawn = SubagentRecursion.canSpawn(caveman.recursiveSubagentsEnabled, background, depth, maxDepth)
         val system = com.androidharness.app.caveman.CavemanPolicy.apply(
             (if (actionTools) {
                 "You are a coding subagent inside a coding harness. You may edit files and run tools " +
@@ -2238,8 +2263,15 @@ class AgentEngine(
                     "search_files, grep, file_info, web_fetch/search, and CodeGraph when available) to answer the task. " +
                     "You must not modify anything. "
             }) +
-                "You cannot ask questions or spawn subagents; if something " +
-                "is ambiguous, state your assumption and continue. " +
+                (if (canSpawn) {
+                    "You may spawn subagents with the task tool to split this work " +
+                        "(at most $maxSubcalls sub-calls in this turn, depth $depth of $maxDepth); " +
+                        "give each one a self-contained instruction and the file paths it needs, never paste whole files. " +
+                        "You cannot ask questions; if something is ambiguous, state your assumption and continue. "
+                } else {
+                    "You cannot ask questions or spawn subagents; if something " +
+                        "is ambiguous, state your assumption and continue. "
+                }) +
                 "When reporting file properties like newlines or byte counts, inspect with file_info rather than inferring from line counts. " +
                 "Finish with a complete, self-contained answer: your final message is the " +
                 "ONLY thing returned to the caller, so include file paths, line references " +
@@ -2261,6 +2293,10 @@ class AgentEngine(
 
         var iteration = 0
         var nudged = false
+        // P17: per-turn sub-call accounting. A failed sub-call is not
+        // retried here — the parent sees the failure and decides.
+        var subcallsUsed = 0
+        var rateLimitFailures = 0
         // No step cap (user decision): a subagent runs until it answers, fails
         // structurally, or its provider stops responding. long research
         // passes are legitimate, and the parent sees real failures only.
@@ -2282,7 +2318,7 @@ class AgentEngine(
                     emitEvent(AgentEvent.SubagentPreview(parentCallId, text.takeLast(360).toString()))
                 }
             }
-            val subTools = subagentTools(registry.filter { runConfig?.denies(it) != true && (runConfig == null || com.androidharness.app.config.ConfigToolPolicy.permission(runConfig.config, it, permissionMode) != "deny") }, ctx, actionTools)
+            val subTools = subagentTools(registry.filter { runConfig?.denies(it) != true && (runConfig == null || com.androidharness.app.config.ConfigToolPolicy.permission(runConfig.config, it, permissionMode) != "deny") }, ctx, actionTools, canSpawn)
             val liveSystem = system + (runConfig?.config?.prompt(runConfig.agent) ?: "") + runtimeEnvironment(workspace, sessionId,
                 if (actionTools) AgentMode.ACT else AgentMode.PLAN, permissionMode, subTools) +
                 modelIdentity(config, requestOptions.modelCatalogs)
@@ -2392,7 +2428,10 @@ class AgentEngine(
                         else "Subagent produced no answer.",
                     )
                 } else {
-                    ToolResult(true, text.toString())
+                    // P17: a sub-call's answer is capped at 32KB before
+                    // it returns to the parent, so one verbose delegate
+                    // cannot flood the main conversation.
+                    ToolResult(true, SubagentRecursion.truncateAnswer(text.toString()))
                 }
             }
 
@@ -2401,15 +2440,27 @@ class AgentEngine(
                 step(describeToolCall(call))
                 val tool = registry.get(call.name)
                 val subStartedAt = System.currentTimeMillis()
+                // P17: a `task` call is allowed only when this subagent
+                // may spawn; the per-turn cap counts starts, not
+                // completions, so a runaway splitter stops at the cap.
+                val taskRefused = call.name == "task" && (!canSpawn ||
+                    subcallsUsed >= maxSubcalls)
                 val result = if (tool == null || (!actionTools && !tool.isReadOnly) ||
-                    call.name == "ask_user" || call.name == "task" || call.name.startsWith("subagent_") || !WorkspaceToolRouting.available(tool, ctx)
+                    call.name == "ask_user" || taskRefused || call.name.startsWith("subagent_") || !WorkspaceToolRouting.available(tool, ctx)
                 ) {
-                    ToolResult(false, "${call.name} is not available to subagents.")
+                    ToolResult(false, if (call.name == "task" && canSpawn)
+                        "Subagent call cap reached ($maxSubcalls per turn). Do the remaining work yourself."
+                    else "${call.name} is not available to subagents.")
                 } else {
-                    val executed = executeWithPermission(
-                        call, permissionMode, sessionAllowedTools, workspace, sessionId, turnId,
-                        if (actionTools) AgentMode.ACT else AgentMode.PLAN, requestOptions, config, apiKey, registry, null, { event -> if (event !is AgentEvent.ToolMessageCommitted) emitEvent(event) },
-                    )
+                    if (call.name == "task") subcallsUsed++
+                    // The depth rides the coroutine context, so the
+                    // nested `task` handler knows how deep it already is.
+                    val executed = withContext(SubagentDepth(depth)) {
+                        executeWithPermission(
+                            call, permissionMode, sessionAllowedTools, workspace, sessionId, turnId,
+                            if (actionTools) AgentMode.ACT else AgentMode.PLAN, requestOptions, config, apiKey, registry, null, { event -> if (event !is AgentEvent.ToolMessageCommitted) emitEvent(event) },
+                        )
+                    }
                     val elapsedMs = System.currentTimeMillis() - subStartedAt
                     if (executed.output.length < 100_000) {
                         val secs = elapsedMs / 1000.0
@@ -2431,6 +2482,17 @@ class AgentEngine(
                 history += toolMessage.withImagesResolved()
                 emitEvent(AgentEvent.SubagentMessageCommitted(parentCallId, toolMessage))
                 if (!result.ok) step("${call.name} failed. adjusting")
+                // P17: a sub-call that hit a rate limit backs off with
+                // jitter (1s/2s/4s) instead of firing the next sub-call
+                // straight into a throttled provider.
+                if (call.name == "task") {
+                    if (!result.ok && SubagentRecursion.isRateLimitError(result.output)) {
+                        rateLimitFailures++
+                        delay(SubagentRecursion.backoffMs(rateLimitFailures) + kotlin.random.Random.nextLong(0, 500))
+                    } else if (result.ok) {
+                        rateLimitFailures = 0
+                    }
+                }
             }
         }
     }

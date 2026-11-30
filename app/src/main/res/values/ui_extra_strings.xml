@@ -378,6 +378,12 @@
     <string name="subagents_background_description">Keep chatting while subagents explore in the background. Background tasks use read-only tools; two run at a time.</string>
     <string name="subagents_notify_completion">Notify on completion</string>
     <string name="subagents_notify_description">Get a notification with the result. Tap to open the subagent’s chat.</string>
+    <string name="recursive_subagents_title" translatable="false">Recursive sub-agents</string>
+    <string name="recursive_subagents_desc" translatable="false">Let a subagent split its own work into sub-agents. Off by default; the genome cannot turn this on. Free models often get worse with depth, so depth 1 is the safe default.</string>
+    <string name="recursive_subagents_depth_title" translatable="false">Max recursion depth</string>
+    <string name="recursive_subagents_depth_desc" translatable="false">How deep sub-agents may nest. 1 means subagents cannot spawn; 2 allows one more level.</string>
+    <string name="recursive_subagents_subcalls_title" translatable="false">Max sub-calls per turn</string>
+    <string name="recursive_subagents_subcalls_desc" translatable="false">Most task sub-calls one subagent turn may start. Each sub-call is a full model call.</string>
     <string name="subagents_deck_title">Subagents</string>
     <string name="subagents_open_chat">Open chat</string>
     <string name="subagents_collapse">Collapse subagent popup</string>

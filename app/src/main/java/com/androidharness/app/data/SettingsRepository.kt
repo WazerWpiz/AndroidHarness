@@ -30,6 +30,16 @@ data class AppSettings(
     val subagentCompletionNotifications: Boolean = true,
     val subagentProviderId: String? = null,
     val subagentModel: String? = null,
+    /**
+     * P17: allow a subagent to spawn its own subagents (recursive
+     * task). Off by default; the genome cannot change this or the
+     * two numbers below — they are code and Settings, not genome text.
+     */
+    val recursiveSubagentsEnabled: Boolean = false,
+    /** P17: deepest subagent nesting allowed (root agent is depth 0). 1 = subagents cannot spawn. */
+    val maxRecursiveDepth: Int = 1,
+    /** P17: most `task` sub-calls one subagent turn may start. */
+    val maxSubcallsPerTurn: Int = 8,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val colorPalette: ThemePalette = ThemePalette.BLUE,
@@ -340,6 +350,9 @@ class SettingsRepository(private val context: Context) {
         val SUBAGENT_COMPLETION_NOTIFICATIONS = booleanPreferencesKey("subagent_completion_notifications")
         val SUBAGENT_PROVIDER = stringPreferencesKey("subagent_provider_id")
         val SUBAGENT_MODEL = stringPreferencesKey("subagent_model")
+        val RECURSIVE_SUBAGENTS = booleanPreferencesKey("recursive_subagents_enabled")
+        val MAX_RECURSIVE_DEPTH = intPreferencesKey("max_recursive_depth")
+        val MAX_SUBCALLS_PER_TURN = intPreferencesKey("max_subcalls_per_turn")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val DEBUG_CONSOLE_ENABLED = booleanPreferencesKey("debug_console_enabled")
@@ -494,6 +507,9 @@ class SettingsRepository(private val context: Context) {
             subagentFullAccess = prefs[Keys.SUBAGENT_FULL_ACCESS] ?: false,
             backgroundSubagents = prefs[Keys.BACKGROUND_SUBAGENTS] ?: false,
             subagentCompletionNotifications = prefs[Keys.SUBAGENT_COMPLETION_NOTIFICATIONS] ?: true,
+            recursiveSubagentsEnabled = prefs[Keys.RECURSIVE_SUBAGENTS] ?: false,
+            maxRecursiveDepth = (prefs[Keys.MAX_RECURSIVE_DEPTH] ?: 1).coerceIn(1, 2),
+            maxSubcallsPerTurn = (prefs[Keys.MAX_SUBCALLS_PER_TURN] ?: 8).coerceIn(1, 8),
             themeMode = prefs[Keys.THEME_MODE]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
@@ -690,6 +706,9 @@ class SettingsRepository(private val context: Context) {
             p[Keys.SUBAGENT_FULL_ACCESS] = s.subagentFullAccess
             p[Keys.BACKGROUND_SUBAGENTS] = s.backgroundSubagents
             p[Keys.SUBAGENT_COMPLETION_NOTIFICATIONS] = s.subagentCompletionNotifications
+            p[Keys.RECURSIVE_SUBAGENTS] = s.recursiveSubagentsEnabled
+            p[Keys.MAX_RECURSIVE_DEPTH] = s.maxRecursiveDepth.coerceIn(1, 2)
+            p[Keys.MAX_SUBCALLS_PER_TURN] = s.maxSubcallsPerTurn.coerceIn(1, 8)
             p[Keys.DISABLED_SKILLS] = s.disabledSkills
             p[Keys.WEB_SEARCH_PROVIDER] = s.webSearchProvider
             p[Keys.DISABLED_SEARCH_PROVIDERS] = s.disabledSearchProviders.filterTo(HashSet()) { it in WEB_SEARCH_PROVIDERS }
@@ -874,6 +893,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSubagentCompletionNotifications(enabled: Boolean) {
         context.settingsStore.edit { it[Keys.SUBAGENT_COMPLETION_NOTIFICATIONS] = enabled }
+    }
+
+    suspend fun setRecursiveSubagentsEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.RECURSIVE_SUBAGENTS] = enabled }
+    }
+
+    suspend fun setMaxRecursiveDepth(depth: Int) {
+        context.settingsStore.edit { it[Keys.MAX_RECURSIVE_DEPTH] = depth.coerceIn(1, 2) }
+    }
+
+    suspend fun setMaxSubcallsPerTurn(count: Int) {
+        context.settingsStore.edit { it[Keys.MAX_SUBCALLS_PER_TURN] = count.coerceIn(1, 8) }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

@@ -87,4 +87,26 @@ class EvolveSettingsTest {
             store.load().proposerFallbacks,
         )
     }
+
+    @Test
+    fun `P17 recursion caps clamp into their hard limits`() {
+        assertEquals(2, EvolveSettings.DEFAULT.maxRecursiveDepth)
+        assertEquals(4, EvolveSettings.DEFAULT.maxSubcallsPerTask)
+        val clamped = EvolveSettings(maxRecursiveDepth = 99, maxSubcallsPerTask = 99).normalized()
+        assertEquals(2, clamped.maxRecursiveDepth)
+        assertEquals(8, clamped.maxSubcallsPerTask)
+        val off = EvolveSettings(maxRecursiveDepth = 0, maxSubcallsPerTask = 0).normalized()
+        assertEquals(0, off.maxRecursiveDepth)
+        assertEquals(0, off.maxSubcallsPerTask)
+    }
+
+    @Test
+    fun `P17 recursion settings survive a save and load round trip`() {
+        val file = File(root, "settings-p17.json")
+        val store = EvolveSettingsStore(file)
+        store.save(EvolveSettings(maxRecursiveDepth = 1, maxSubcallsPerTask = 2))
+        val loaded = store.load()
+        assertEquals(1, loaded.maxRecursiveDepth)
+        assertEquals(2, loaded.maxSubcallsPerTask)
+    }
 }

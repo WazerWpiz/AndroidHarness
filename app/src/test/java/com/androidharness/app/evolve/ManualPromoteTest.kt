@@ -42,7 +42,7 @@ class ManualPromoteTest {
         modelPin = "live/fake/worker",
         criticPin = "fake/critic",
         tokensPerSuccess = tokensPerSuccess,
-        successRate = passed / 19.0,
+        successRate = passed / 22.0,
     )
 
     @Test

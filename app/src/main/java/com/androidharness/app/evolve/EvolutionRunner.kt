@@ -227,7 +227,7 @@ class EvolutionRunner(
 
     /** One genome, one seed, in the run's suite: live tasks, plus the real tasks when the suite is full. */
     private suspend fun evaluateGenome(genome: Genome, workDir: File, seed: Int): EvalReport {
-        val (liveReport, liveTokens) = LiveEvaluator.evaluate(genome, caller, File(workDir, "live"), seed, delayFn)
+        val (liveReport, liveTokens) = LiveEvaluator.evaluate(genome, caller, File(workDir, "live"), seed, delayFn, settings)
         if (!ledger.consume(BudgetRole.WORKER, liveTokens.first, liveReport.wallMs)) budgetExceeded = true
         if (!ledger.consume(BudgetRole.CRITIC, liveTokens.second, 0)) budgetExceeded = true
         if (resolvedSuite == EvalSuite.LITE) {

@@ -507,7 +507,7 @@ class RealProjectEvaluatorTest {
         val parent = host.store.save(Genome.baseline())
         // The worker is competent under the candidate (fixes the real
         // tasks) and live-only under the parent, so the candidate
-        // exceeds the parent at 1 seed (19/19 vs 13/19) and confirms.
+        // exceeds the parent at 1 seed (22/22 vs 16/22) and confirms.
         val caller = FakeModelCaller(
             proposerGenome = { _ ->
                 parent.copy(
@@ -524,26 +524,26 @@ class RealProjectEvaluatorTest {
         )
         val result = runner(caller).runGeneration(parent, File(root, "runs"))
         assertTrue(result.reports.isNotEmpty())
-        assertTrue(result.reports.all { it.tasks.size == 19 })
+        assertTrue(result.reports.all { it.tasks.size == 22 })
         val report = result.reports.first()
         assertEquals(1.0, report.successRate, 0.0)
         assertEquals(1.0, report.holdoutScore!!, 0.0)
         // Suite identity stays the live suite's id.
         assertEquals(LiveEvaluator.SUITE_ID, report.suiteId)
-        // 19 tasks passed: live 13x300 worker + 2x60 critic + real
-        // 6x300 worker (no critic for real tasks) = 5820 tokens / 19.
-        assertEquals(5820.0 / 19.0, report.tokensPerSuccess, 0.01)
-        assertEquals(4, report.tasks.count { it.holdout })
+        // 22 tasks passed: live 16x300 worker + 2x60 critic + real
+        // 6x300 worker (no critic for real tasks) = 6720 tokens / 22.
+        assertEquals(6720.0 / 22.0, report.tokensPerSuccess, 0.01)
+        assertEquals(5, report.tasks.count { it.holdout })
         assertNotNull(result.promotableId)
         assertTrue(host.archive.entries().any { it.genomeId == result.candidateIds.first() })
     }
 
     @Test
-    fun `runGeneration with a live-only worker scores 13 of 19 and 2 of 4 holdouts, and the tie is screened out`() = runBlocking {
+    fun `runGeneration with a live-only worker scores 16 of 22 and 3 of 5 holdouts, and the tie is screened out`() = runBlocking {
         RealProjectEvaluator.commandRunner = FakeRunner()
         val host = EvolveHost.at(root)
         val parent = host.store.save(Genome.baseline())
-        // P8: the candidate ties its parent (13/19 both — the live
+        // P8: the candidate ties its parent (16/22 both — the live
         // tasks pass, the real tasks fail for both), so it is screened
         // out, not promoted. The old "parent has no report" approval
         // is gone: Baseline is always evaluated first now.
@@ -560,14 +560,14 @@ class RealProjectEvaluatorTest {
         )
         val result = runner(caller).runGeneration(parent, File(root, "runs"))
         assertTrue(result.reports.isNotEmpty())
-        assertTrue(result.reports.all { it.tasks.size == 19 })
+        assertTrue(result.reports.all { it.tasks.size == 22 })
         val report = result.reports.first()
-        assertEquals(13.0 / 19.0, report.successRate, 0.0)
-        assertEquals(2.0 / 4.0, report.holdoutScore!!, 0.0)
+        assertEquals(16.0 / 22.0, report.successRate, 0.0)
+        assertEquals(3.0 / 5.0, report.holdoutScore!!, 0.0)
         assertEquals(LiveEvaluator.SUITE_ID, report.suiteId)
-        // live 13x300 worker + 2x60 critic + real 6 tasks x 3 rounds
-        // x 300 (no critic: the checker never passed) = 9420 / 13.
-        assertEquals(9420.0 / 13.0, report.tokensPerSuccess, 0.01)
+        // live 16x300 worker + 2x60 critic + real 6 tasks x 3 rounds
+        // x 300 (no critic: the checker never passed) = 10320 / 16.
+        assertEquals(10320.0 / 16.0, report.tokensPerSuccess, 0.01)
         assertNull(result.promotableId)
         val entry = host.archive.entries().first { it.genomeId == result.candidateIds.first() }
         assertNotNull(entry.gateReason)

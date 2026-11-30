@@ -89,12 +89,24 @@ class LlmProposerTest {
     @Test
     fun `the proposer never sees holdout tasks`() {
         val view = LiveEvaluator.proposerView()
-        assertEquals(11, view.tasks.size)
+        assertEquals(13, view.tasks.size)
         assertTrue(view.tasks.none { it.isHoldout })
-        assertTrue(LiveEvaluator.holdoutIds().containsAll(listOf("git-status-diff", "pinned-constraint")))
+        assertTrue(LiveEvaluator.holdoutIds().containsAll(listOf("git-status-diff", "pinned-constraint", "pair-join")))
         val prompt = LlmProposer.promptFor(parent, null, emptyList(), view.tasks)
         assertTrue("git-status-diff" !in prompt)
         assertTrue("pinned-constraint" !in prompt)
+        assertTrue("pair-join" !in prompt)
+    }
+
+    @Test
+    fun `the proposer prompt teaches recursive decomposition`() {
+        val view = LiveEvaluator.proposerView()
+        val prompt = LlmProposer.promptFor(parent, null, emptyList(), view.tasks)
+        assertTrue("recursive-decompose" in prompt)
+        assertTrue("Aggregate: entries.txt has 200 labelled lines" in prompt)
+        assertTrue("Join: left.txt and right.txt share keys" in prompt)
+        assertTrue("depth at most 2" in prompt)
+        assertTrue("at most 4 per task" in prompt)
     }
 
     @Test

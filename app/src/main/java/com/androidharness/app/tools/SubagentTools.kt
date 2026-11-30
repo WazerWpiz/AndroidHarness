@@ -24,7 +24,9 @@ class TaskTool : Tool {
         "they run concurrently. Never serialize independent research into separate turns. " +
         "A model chosen in Sub-Agent settings is used for every subagent. Otherwise, " +
         "pass `model` to run the task on a cheaper or faster catalog model than this conversation uses. " +
-        "The subagent cannot ask you questions or spawn further subagents."
+        "The subagent cannot ask you questions. It can spawn further subagents only when recursive " +
+        "sub-agents are enabled in Settings and the depth limit allows it (at most 2 levels deep, " +
+        "at most 8 sub-calls per turn); otherwise it cannot spawn subagents."
     override val parametersSchema = Schema.obj(
         mapOf(
             "name" to Schema.string("Short name for this subagent, such as Build checker or UI reviewer. Keep it under 40 characters."),

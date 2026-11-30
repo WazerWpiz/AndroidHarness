@@ -45,7 +45,7 @@ class GateCharacterizationTest {
         modelPin = modelPin,
         criticPin = criticPin,
         tokensPerSuccess = tokensPerSuccess,
-        successRate = passed / 19.0,
+        successRate = passed / 22.0,
     )
 
     private fun baseline(passed: Double, holdout: Double?): EvalReport =

@@ -251,6 +251,12 @@ class AppContainer(val appContext: Context) {
     val deviceAccess = com.androidharness.app.data.env.DeviceAccessManager(appContext, shizuku, linuxEnv,
         projectForSession = { sessions.session(it)?.projectId }, dhizuku = dhizuku)
     val shellRouter = com.androidharness.app.data.env.ShellTierRouter(appContext, shizuku, linuxEnv, deviceAccess)
+    // P16: device control (screen_read / screen_tap / screen_type / screen_wait) lives in its
+    // own directory next to the evolve data, with its own toggle (default off).
+    val deviceControlHost = com.androidharness.app.devicecontrol.DeviceControlHost.at(
+        java.io.File(appContext.filesDir, "devicecontrol"),
+        com.androidharness.app.devicecontrol.RouterDeviceShell(shellRouter, deviceAccess),
+    )
     val codeGraph = com.androidharness.app.data.env.CodeGraphManager(linuxEnv, shellRouter)
     private val deployScope = kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -372,6 +378,7 @@ class AppContainer(val appContext: Context) {
         plugins = pluginManager,
         // Declared below; resolved on each call, after construction.
         evolve = evolveHost,
+        deviceControl = deviceControlHost,
         automations = com.androidharness.app.tools.AutomationToolHost(
             target = { sid ->
                 val session = sessions.session(sid)

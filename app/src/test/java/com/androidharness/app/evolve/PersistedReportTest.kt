@@ -75,7 +75,7 @@ class PersistedReportTest {
         assertTrue(pointer.summary.isNotBlank())
         val report = fresh.store.report(pointer.candidateId!!)
         assertNotNull(report)
-        assertEquals(13, report!!.tasks.size)
+        assertEquals(16, report!!.tasks.size)
         assertEquals(listOf(1, 2, 3), report.seeds)
         val entry = fresh.archive.entries().first { it.genomeId == pointer.candidateId }
         assertNull(entry.gateReason)

@@ -17,7 +17,7 @@ enum class TaskStatus { PASS, FAIL, ERROR, SKIPPED }
  * Which suite a report belongs to (P8). FULL is the live suite plus
  * the real-project suite; LITE is the live suite only. Promotion only
  * ever compares reports from the same suite — the denominators differ
- * (13 vs 17 tasks), so a lite score and a full score are never compared.
+ * (16 vs 22 tasks), so a lite score and a full score are never compared.
  */
 @Serializable
 enum class EvalSuite(val suiteId: String) {

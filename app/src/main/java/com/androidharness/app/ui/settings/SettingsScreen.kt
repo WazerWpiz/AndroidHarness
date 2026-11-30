@@ -56,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Checklist
@@ -554,6 +555,9 @@ private fun SettingsScreenContent(
                                 onCompletionNotifications = { scope.launch { container.settings.setSubagentCompletionNotifications(it) } },
                                 onOpenBackgroundSettings = { openPage(SettingsPage.BACKGROUND) },
                                 onSubagentsEnabled = { scope.launch { container.settings.setSubagentsEnabled(it) } },
+                                onRecursiveSubagents = { scope.launch { container.settings.setRecursiveSubagentsEnabled(it) } },
+                                onMaxRecursiveDepth = { scope.launch { container.settings.setMaxRecursiveDepth(it) } },
+                                onMaxSubcallsPerTurn = { scope.launch { container.settings.setMaxSubcallsPerTurn(it) } },
                             )
                         }
                         SettingsPage.LOCAL_MODELS -> LocalModelsSection(container, scrollContent = true)
@@ -843,6 +847,12 @@ private fun TerminalSection(
         anchors = setOf(R.string.settings_root_title)) {
         RootAccessSection(container)
         DhizukuCard(container.dhizuku)
+    }
+    // P16 — device control (agent reads the screen and taps by element text/id).
+    SettingsDisclosure(Icons.Rounded.TouchApp, stringResource(R.string.device_control_title),
+        stringResource(R.string.device_control_tools),
+        anchors = setOf(R.string.device_control_title)) {
+        DeviceControlSection(container)
     }
 }
 

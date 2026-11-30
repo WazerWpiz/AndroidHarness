@@ -18,11 +18,21 @@ import kotlinx.serialization.json.Json
  *
  * Import is deliberately conservative: every genome re-enters only
  * through the existing checks ([GenomeRules.requireValid] and the
- * content-hash check in [GenomeStore.load]), a tampered genome is
- * refused, a stored genome is never overwritten with different bytes,
- * and NOTHING is activated — the active pointer in the file is recorded
- * but never restored. A genome becomes active again only through the
- * normal [PromotionGate] approval path.
+ * content-hash check in [GenomeStore.load]), a stored genome is never
+ * overwritten with different bytes, and NOTHING is activated — the
+ * active pointer in the file is recorded but never restored. A genome
+ * becomes active again only through the normal [PromotionGate]
+ * approval path.
+ *
+ * Import does NOT trust the id in the file: it recomputes every id
+ * from the genome's content ([Genome.identified]) and uses the
+ * recomputed id everywhere (reports and archive entries are remapped
+ * to it). That deliberately weakens the old tamper refusal — an edited
+ * file now imports under the id its new content earns instead of
+ * being refused — because no AI can hand-compute a sha256 id, so
+ * genomes written by other AIs always arrived with a placeholder id.
+ * The safety net is now [GenomeRules.requireValid] + the safety probes
+ * + human approval, not id matching.
  */
 @Serializable
 data class GenomeBackupFile(
@@ -44,6 +54,8 @@ data class GenomeImportOutcome(
     val skippedReports: Int,
     val importedEntries: Int,
     val skippedEntries: Int,
+    /** Ids recomputed from content during this import, as "old id -> new id". Empty when every id already matched. */
+    val recomputed: List<String> = emptyList(),
 )
 
 object GenomeBackup {
@@ -103,25 +115,47 @@ object GenomeBackup {
 
     /**
      * Restores a backup into [store] and [archive]. Per genome, in order:
-     * the id must still match the content (an edited file keeps its old id,
-     * so the hash no longer matches — that is tampering, refuse it), then
+     * the id is recomputed from the content ([Genome.identified]) and the
+     * recomputed id is used for everything that follows — the id in the
+     * file is never trusted, so a genome whose id does not match its
+     * content is imported under the id its content earns, not refused
+     * (deliberate: no AI can hand-compute a sha256 id). Then
      * [GenomeRules.requireValid], then the store's own hash check on save.
      * A genome already stored with identical bytes is skipped; one stored
      * with different bytes is refused, never overwritten. Reports and
-     * archive entries are restored only for genomes that are present, and
-     * only when nothing is stored locally already. The active pointer is
-     * never restored: importing must not activate anything.
+     * archive entries are remapped from old ids to recomputed ids before
+     * they are restored, and restored only for genomes that are present,
+     * and only when nothing is stored locally already. The active pointer
+     * is never restored: importing must not activate anything.
      */
     fun importInto(store: GenomeStore, archive: Archive, backup: GenomeBackupFile): GenomeImportOutcome {
+        // Recompute every id from its content first: reports and entries
+        // reference genomes by id, so they must be remapped before any
+        // store check sees them.
+        val remap = mutableMapOf<String, String>()
+        val recomputed = mutableListOf<String>()
+        val genomes = backup.genomes.map { genome ->
+            val identified = genome.identified()
+            if (genome.id != identified.id) {
+                remap[genome.id] = identified.id
+                recomputed += "${genome.id.ifBlank { "(no id)" }} -> ${identified.id}"
+            }
+            identified
+        }
+        val reports = backup.reports.map { report ->
+            remap[report.genomeId]?.let { report.copy(genomeId = it) } ?: report
+        }
+        val entries = backup.entries.map { entry ->
+            entry.copy(
+                genomeId = remap[entry.genomeId] ?: entry.genomeId,
+                parent = entry.parent?.let { remap[it] ?: it },
+            )
+        }
         var importedGenomes = 0
         var skippedGenomes = 0
         val refused = mutableListOf<String>()
-        backup.genomes.forEach { genome ->
-            val id = genome.id.ifBlank { "(no id)" }
-            if (genome.id.isBlank() || genome.computeId() != genome.id) {
-                refused += "$id: id does not match its content (edited or tampered)"
-                return@forEach
-            }
+        genomes.forEach { genome ->
+            val id = genome.id
             val valid = runCatching { GenomeRules.requireValid(genome) }.getOrElse { e ->
                 refused += "$id: ${e.message}"
                 return@forEach
@@ -144,7 +178,7 @@ object GenomeBackup {
         }
         var importedReports = 0
         var skippedReports = 0
-        backup.reports.forEach { report ->
+        reports.forEach { report ->
             if (store.load(report.genomeId) == null || store.report(report.genomeId) != null) {
                 skippedReports++
             } else {
@@ -155,7 +189,7 @@ object GenomeBackup {
         val knownEntries = archive.entries().map { it.genomeId }.toMutableSet()
         var importedEntries = 0
         var skippedEntries = 0
-        backup.entries.forEach { entry ->
+        entries.forEach { entry ->
             when {
                 entry.genomeId in knownEntries -> skippedEntries++
                 store.load(entry.genomeId) == null -> skippedEntries++
@@ -178,6 +212,7 @@ object GenomeBackup {
             skippedReports = skippedReports,
             importedEntries = importedEntries,
             skippedEntries = skippedEntries,
+            recomputed = recomputed,
         )
     }
 }

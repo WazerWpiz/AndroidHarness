@@ -118,6 +118,19 @@ Genome schema:
         }
         append("\nTraining tasks you may design for (ids and titles only):\n")
         trainingTasks.forEach { append("- ").append(it.id).append(": ").append(it.title).append('\n') }
+        // Recursive decomposition (P17, RLM paper §5): in-context
+        // examples strongly improve the first decomposition, so the
+        // proposer sees them on every proposal. The skill below is the
+        // canonical text to adopt — a candidate may add it as a skill
+        // plus one of the instruction drafts, not a reworded copy.
+        append("\nRecursive decomposition: when a task is too big for one worker call, the genome may teach the worker ")
+        append("to split it into sub-calls (depth at most 2, at most 4 per task) instead of pasting whole files. ")
+        append("Examples:\n")
+        RecursiveDecompose.EXAMPLES.forEach { append("- ").append(it).append('\n') }
+        append("Canonical skill \"recursive-decompose\" (adopt verbatim when you use it):\n")
+        append(RecursiveDecompose.SKILL_TEXT).append('\n')
+        append("Instruction drafts: ")
+        append(RecursiveDecompose.INSTRUCTIONS.joinToString(" ")).append('\n')
         if (recurringHints.isNotEmpty()) {
             append("\nRecurring failure patterns mined from past runs (redacted, counted phrases only):\n")
             recurringHints.forEach { append("- ").append(it).append('\n') }

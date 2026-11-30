@@ -53,7 +53,7 @@ class GateFeasibilityTest {
 
     /**
      * A lite-suite report (the Doctor picks lite in tests: no toolchain):
-     * the first [failed] of 13 tasks FAIL, the rest PASS.
+     * the first [failed] of 16 tasks FAIL, the rest PASS.
      */
     private fun liteReport(
         genomeId: String,
@@ -61,7 +61,7 @@ class GateFeasibilityTest {
         valid: Boolean = true,
         suiteId: String = "evolve-live-v1-lite",
     ): EvalReport {
-        val tasks = (1..13).map { i ->
+        val tasks = (1..16).map { i ->
             TaskResult(
                 "task-$i",
                 passed = i > failed,

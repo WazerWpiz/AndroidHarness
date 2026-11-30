@@ -105,6 +105,7 @@ class ToolRegistry(private val tools: List<Tool>) {
             automations: AutomationToolHost? = null,
             plugins: com.androidharness.app.plugins.PluginManager? = null,
             evolve: com.androidharness.app.evolve.EvolveHost? = null,
+            deviceControl: com.androidharness.app.devicecontrol.DeviceControlHost? = null,
         ): ToolRegistry {
             val baseTools = mutableListOf<Tool>(
                 ListDirTool(),
@@ -179,6 +180,8 @@ class ToolRegistry(private val tools: List<Tool>) {
             if (dhizuku != null && deviceAccess != null) baseTools += DeviceOwnerShellTool(dhizuku, deviceAccess)
             if (pullRequests != null) baseTools += GitHubCreatePullRequestTool(pullRequests, sessionMessages)
             if (evolve != null) baseTools += evolve.tools()
+            // P16: device-control tools hide themselves while the toggle is off.
+            if (deviceControl != null) baseTools += deviceControl.tools()
             if (artifactLoader != null) {
                 baseTools.add(CreateArtifactTool(artifactLoader))
                 baseTools.add(ReadArtifactTool(artifactLoader))

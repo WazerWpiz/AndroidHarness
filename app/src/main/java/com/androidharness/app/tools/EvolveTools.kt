@@ -177,7 +177,7 @@ internal class EvolveEvaluateTool(host: EvolveHost) : EvolveReadTool(host) {
         val workDir = File(host.store.root, "work").apply { mkdirs() }
         val evalDir = File(workDir, "eval-$genomeId").apply { mkdirs() }
         val (report, _) = try {
-            withContext(Dispatchers.Default) { com.androidharness.app.evolve.LiveEvaluator.evaluate(genome, caller, evalDir) }
+            withContext(Dispatchers.Default) { com.androidharness.app.evolve.LiveEvaluator.evaluate(genome, caller, evalDir, settings = host.settings) }
         } catch (e: Exception) {
             return ToolResult(false, "Evaluation failed: ${e.message}")
         }

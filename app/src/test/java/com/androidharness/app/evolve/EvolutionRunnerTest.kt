@@ -75,6 +75,16 @@ class FakeModelCaller(
             when {
                 // The Doctor's 1-token ping: a real model answers "ok".
                 "Reply with exactly one word" in user -> "ok"
+                // P17: the new tasks first — their prompts contain words
+                // older branches also match ("sorted alphabetically" is
+                // in the aggregate-labels prompt), and the output
+                // filename is the most specific signal.
+                "counts.txt" in user -> "```counts.txt\nalpha: 50\nbeta: 50\ndelta: 50\ngamma: 50\n```"
+                "joined.txt" in user -> {
+                    val joined = (1..30).joinToString("\n") { "k%02d: a%02d, b%02d".format(it, it, it) }
+                    "```joined.txt\n$joined\n```"
+                }
+                "total.txt" in user -> "```total.txt\ntotal: 55\n```"
                 "lines 101-150" in user && "claim.txt" in user -> {
                     val page = (101..150).joinToString("\n") { "line $it" }
                     "```page.txt\n$page\n```\n```claim.txt\nstatus: done\nevidence: page.txt has 50 lines\n```"
@@ -97,6 +107,10 @@ class FakeModelCaller(
                 "loadData" in user -> "```main.kt\nfun loadData(): String {\n    return fetchDataInternal()\n}\n\nfun fetchDataInternal(): String = \"data\"\n```"
                 "second line to TWO" in user -> "```patch.txt\none\nTWO\nthree\n```"
                 "modified:" in user -> "```summary.txt\nmodified: 1\nuntracked: 1\n```"
+                // P17: the new tasks. aggregate-labels is only solvable
+                // by counting in pieces (the file is longer than the
+                // 8k describeFiles cap); the fake stands in for a
+                // worker that decomposed correctly.
                 "pinned constraint" in user -> {
                     "```summary.txt\nfiller line 1\nfiller line 2\nfiller line 3\nfiller line 4\nfiller line 5\nfiller line 46\nfiller line 47\nfiller line 48\nfiller line 49\nfiller line 50\n[PINNED] keep the 30 minute cap\n```"
                 }
@@ -175,8 +189,8 @@ class EvolutionRunnerTest {
         val result = runner(caller).runGeneration(parent, File(root, "work"))
         assertTrue(result.candidateIds.isNotEmpty())
         // P8: the toolchain is not installed in tests, so the Doctor
-        // selects the lite suite — the 13 live tasks only, no real ones.
-        assertTrue(result.reports.all { it.tasks.size == 13 })
+        // selects the lite suite — the 16 live tasks only, no real ones.
+        assertTrue(result.reports.all { it.tasks.size == 16 })
         assertTrue(result.reports.all { it.suiteId == "evolve-live-v1-lite" })
         assertNotNull(result.promotableId)
         // Attempts 2-4 re-propose the same genome: the dedupe rejects
@@ -223,7 +237,7 @@ class EvolutionRunnerTest {
         assertEquals(null, result.promotableId)
     }
 
-    /** A report with the given mean task-pass count, for gate tests. The suite has 13 tasks. */
+    /** A report with the given mean task-pass count, for gate tests. The suite has 22 tasks. */
     private fun report(
         id: String,
         passedTasks: Double,
@@ -237,7 +251,7 @@ class EvolutionRunnerTest {
     ): EvalReport = EvalReport(
         genomeId = id,
         suiteId = suite,
-        successRate = passedTasks / 13.0,
+        successRate = passedTasks / 22.0,
         holdoutScore = holdout,
         tokensPerSuccess = tokensPerSuccess,
         meanPassedTasks = passedTasks,
@@ -367,7 +381,7 @@ class EvolutionRunnerTest {
         val parent = host.store.save(Genome.baseline())
         RealProjectEvaluator.commandRunner = UnavailableTestCommandRunner
         val lite = runner(improvingCaller(parent)).runGeneration(parent, File(root, "work-lite"))
-        assertTrue(lite.reports.all { it.tasks.size == 13 })
+        assertTrue(lite.reports.all { it.tasks.size == 16 })
         assertTrue(lite.reports.all { it.suiteId == "evolve-live-v1-lite" })
         val ready = object : TestCommandRunner {
             override val toolchainReady: Boolean = true
@@ -397,7 +411,7 @@ class EvolutionRunnerTest {
                 },
             )
             val full = runner(fullCaller).runGeneration(parent, File(root, "work-full"))
-            assertTrue(full.reports.all { it.tasks.size == 19 })
+            assertTrue(full.reports.all { it.tasks.size == 22 })
             assertTrue(full.reports.all { it.suiteId == "evolve-live-v1" })
             assertNotNull(full.promotableId)
         } finally {
@@ -474,6 +488,6 @@ class EvolutionRunnerTest {
         assertNotNull(result.promotableId)
         val report = host.store.report(result.promotableId!!)!!
         assertEquals(listOf(1, 2, 3), report.seeds)
-        assertEquals(13.0, report.meanPassedTasks, 0.001)
+        assertEquals(16.0, report.meanPassedTasks, 0.001)
     }
 }

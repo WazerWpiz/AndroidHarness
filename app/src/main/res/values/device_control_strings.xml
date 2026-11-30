@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_control_title" translatable="false">Device control</string>
+    <string name="device_control_tools" translatable="false">screen_read · screen_tap · screen_type · screen_wait</string>
+    <string name="device_control_description" translatable="false">Let the agent read the Android screen and tap, type and wait on it through Shizuku or Wireless ADB — by element text or id, never by guessed coordinates. The phone-control approval card still applies, and taps + types are capped at 30 per chat.</string>
+    <string name="device_control_enabled" translatable="false">Let the agent control the phone screen</string>
+    <string name="device_control_enabled_description" translatable="false">When on, the agent can use screen_read, screen_tap, screen_type and screen_wait. When off, the tools are hidden. Needs Shizuku or Wireless ADB; without it, calls fail instead of running as the app user. Runs never use these tools, and their history never feeds the recursive harness.</string>
+    <string name="device_control_status_on" translatable="false">On — the agent can read the screen and tap by element text or id.</string>
+    <string name="device_control_status_off" translatable="false">Off — the screen tools are hidden from the agent.</string>
+</resources>

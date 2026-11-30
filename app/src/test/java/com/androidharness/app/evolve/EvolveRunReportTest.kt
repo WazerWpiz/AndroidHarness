@@ -16,7 +16,7 @@ import org.junit.Test
  * P7 — full run report, sampler fix, toolchain indicator.
  * P8 — the report block loads from the stored last-run pointer, the
  * gate reasons are the P8 screening/confirmation reasons, and the lite
- * suite (13 live tasks) is selected when the toolchain is missing.
+ * suite (16 live tasks) is selected when the toolchain is missing.
  *
  * Nothing here calls a real model: the runner tests use the scripted
  * [FakeModelCaller], and the toolchain test only swaps the [TestCommandRunner]
@@ -100,11 +100,11 @@ class EvolveRunReportTest {
         assertNotNull(result.promotableId)
         val entry = host.archive.entries().first { it.genomeId == result.promotableId }
         assertNull(entry.gateReason)
-        // The stored report is the one the screen shows: 13 live tasks
+        // The stored report is the one the screen shows: 16 live tasks
         // in the lite suite, confirmed on 3 seeds.
         val report = host.store.report(result.promotableId!!)
         assertNotNull(report)
-        assertEquals(13, report!!.tasks.size)
+        assertEquals(16, report!!.tasks.size)
         assertEquals(listOf(1, 2, 3), report.seeds)
     }
 
