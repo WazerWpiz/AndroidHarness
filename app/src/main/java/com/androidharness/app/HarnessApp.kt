@@ -485,6 +485,18 @@ class AppContainer(val appContext: Context) {
     )
     val githubRepositories = com.androidharness.app.github.GitHubWorkspaces(this)
     val automation = com.androidharness.app.automation.AutomationManager(this)
+    /**
+     * P18 step 1 — the silent companion host. Lazy: a user who never
+     * enables the companion pays nothing (no session, no digest, no log).
+     * Created from the live container; unit tests use [CompanionHost]
+     * with fake deps instead.
+     */
+    val companion by lazy {
+        com.androidharness.app.companion.CompanionHost(
+            com.androidharness.app.companion.ContainerCompanionDeps(this),
+            com.androidharness.app.companion.CompanionAuditLog.at(appContext.filesDir),
+        )
+    }
     val reminders = com.androidharness.app.reminders.ReminderManager(appContext)
     val clockAlarms = com.androidharness.app.reminders.ClockAlarms(appContext)
     val projectDeletion = com.androidharness.app.workspace.ProjectDeletion(this)

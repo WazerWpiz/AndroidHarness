@@ -37,26 +37,27 @@ You can start for free with the built-in provider, which needs no account, or ru
 
 This fork is upstream AndroidHarness plus the features below — nothing else is redesigned or changed.
 
-- **Recursive Harness settings section (P0).** Genome store and archive, promotion gate, safety probes, and read-only evolve tools under Settings → Coding → Recursive harness.
-- **Real model-backed evolution (DGM + Voyager).** Proposer, worker and critic roles, live benchmark evaluation, and no fake or template scores — a candidate only scores what a real model does.
-- **Activation wiring and safety (P3).** The active genome reaches the agent's prompt behind an on/off toggle, runs are app-scoped with a Stop button, an override-phrase blacklist refuses genomes that try to talk the agent out of its safety rules, and the promotion gate requires a win on training AND holdout.
-- **Real-project evaluation (P4).** Suite `evolve-real-v1` scores candidates on the real project itself: minimal Gradle projects built from verbatim repo files, verified by real Gradle test commands run on-device through the app's shell toolchain.
-- **Genome export and import (P5).** One JSON backup of every genome, its report, the archive and the active pointer, saved outside the app through the file picker and restored only through the existing validation checks — a reinstall can never wipe a genome again.
-- **Live run progress (P6).** While a run is going, the screen shows the live generation, phase, candidate in progress, finished candidates with their real scores, tokens used against the budget, and elapsed time — counts and the current phase only, never a percent-complete or an ETA, because a run can stop early.
-- **Full run report (P7).** After a run finishes, the screen shows the best candidate's per-task breakdown (training and holdout separately), the parent's scores next to it, and the gate's reason — "Ready to promote" or why it was rejected; each archive row shows its gate reason too.
-- **Parent sampler fix (P7).** The next parent is no longer drawn from a pool that can contain the current parent, so a run no longer ends after one generation just because the sampler re-picked the same parent.
-- **Build toolchain indicator (P7).** The section shows what the test runner reports about the build toolchain, and warns when it is missing that the run uses the lite suite (13 live tasks, no real tasks) instead of the full suite.
-- **Fair evaluation (P8).** Task results are PASS/FAIL/ERROR/SKIPPED (only decided tasks count), invalid reports (>20% ERROR/SKIPPED) are never promoted, candidates are screened at 1 seed and confirmed on 3 seeds, and promotion needs +2 tasks on average with no holdout regression; a Doctor preflight checks the toolchain, models and storage before each run.
-- **Archive pruning (P9).** After each run the archive keeps the best 10 entries plus the active genome's lineage and the last run's candidate, so the list never piles up; each row can also be deleted by hand, with the active genome, its lineage, the last run's candidate and parents protected. Pruning and deleting remove list rows only — genomes and reports stay saved and exportable.
-- **JVM redirect and ping retry (P10).** The shell now passes `JDK_JAVA_OPTIONS` redirecting `java.io.tmpdir` and `user.home` inside the app's own Linux prefix, so the Termux JDK's baked-in `/data/data/com.termux/…` paths no longer break Gradle; the Doctor retries each model ping up to 3 times before blocking a run on a transient empty answer.
-- **Proposer validation and gate-feasibility check (P11).** The proposer prompt shows the skills format explicitly and a schema failure gets one re-ask with its own error message, with validation failures counted separately in the run summary; before a run starts, the host refuses it when the parent's latest valid report shows fewer than 2 failed tasks (promotion needs +2), with an explicit "Run anyway" override — and the gate's current behaviour is frozen as characterization tests.
-- **Harder two-file tasks (P12).** Two new real-project tasks (one training, one holdout) where a single regression spans two files — GenomeRules.kt plus PromotionGate.kt — and the checker runs both real test classes in one Gradle command, so fixing only one file still fails; the suite is now 19 tasks with 4 holdouts and the suite version is 3.
-- **Evolve auto-fallback, usage meter and section polish (P13).** Each role can list up to 4 fallback models that the caller tries in order when the primary fails or answers blank; a persistent per-day usage meter shows observed tokens, calls, quota hits and fallback hops (never a remaining quota, which no provider publishes); the Recursive Harness section is grouped into Material3 cards with status chips and expandable archive rows.
-- **Own Recursive Harness page and manual Promote (P14).** The harness lives on its own settings page in the Coding hub instead of inline under Coding; each archive row has a Promote button that activates a genome by hand, with a confirmation dialog when there is no evaluation or the gate refuses — a vetoed genome can never be promoted.
-- **Lessons from corrections (P15).** Repeated user corrections (regenerate, rewind, memory edits) become short text lessons the proposer reads when it writes the next candidate — a hint, never a fact — with a Lessons card showing each lesson's use and promotion counts, a toggle, and per-lesson delete; no training, no weight changes.
-- **Device control (P16).** The agent can read the Android screen and tap, type and wait on it through Shizuku or Wireless ADB — by element text or resource-id, never by guessed coordinates — with a verify-after-every-step loop, structured errors, a 30-step cap per chat, and its own toggle (default off) in the Environment settings; the existing phone-control approval card still applies, and no Accessibility Service is used.
-- **Genome import computes ids (import fix).** Importing a backup recomputes each genome id from its content instead of refusing a mismatched one, remapping its reports and archive entries, so genomes written by other AIs import without hand-computed ids.
-- **Recursive sub-agents (P17).** A subagent can split its own work into nested sub-agents (depth ≤ 2, off by default), and the evolution worker can make sub-calls with a compressed prompt; the suite is now 22 tasks (v4), so older scores are not comparable.
+- **Recursive Harness settings section (P0).** Genome store, archive, promotion gate and safety probes.
+- **Real model-backed evolution (DGM + Voyager).** Proposer, worker and critic with live benchmark evaluation.
+- **Activation wiring and safety (P3).** Active genome in the agent prompt, override blacklist, promotion gate.
+- **Real-project evaluation (P4).** Candidates scored on real Gradle projects.
+- **Genome export and import (P5).** One JSON backup of genomes, reports and archive.
+- **Live run progress (P6).** Watch a run while it runs.
+- **Full run report (P7).** Per-task breakdown and the gate's reason.
+- **Parent sampler fix (P7).** The next parent can no longer be the current parent.
+- **Build toolchain indicator (P7).** Shows toolchain status; warns when the lite suite is used.
+- **Fair evaluation (P8).** PASS/FAIL/ERROR/SKIPPED, 3-seed confirmation, Doctor preflight.
+- **Archive pruning (P9).** Keeps the best 10 entries; rows can be deleted by hand.
+- **JVM redirect and ping retry (P10).** Gradle works on-device; Doctor retries model pings.
+- **Proposer validation and gate-feasibility check (P11).** One re-ask on schema failure; runs refused when the benchmark is saturated.
+- **Harder two-file tasks (P12).** Two real-project tasks spanning two files; suite v3, 19 tasks.
+- **Evolve auto-fallback, usage meter and section polish (P13).** Up to 4 fallback models per role; daily token and call meter.
+- **Own Recursive Harness page and manual Promote (P14).** Dedicated page; Promote button per archive row.
+- **Lessons from corrections (P15).** Repeated corrections become lessons for the proposer.
+- **Device control (P16).** Agent reads and taps the phone screen via Shizuku or Wireless ADB.
+- **Genome import computes ids (import fix).** Import recomputes genome ids from content.
+- **Recursive sub-agents (P17).** Nested sub-agents and evolution sub-calls; suite v4, 22 tasks.
+- **Companion, silent host (P18 step 1).** Master toggle and six per-capability permissions, all off by default.
 
 ## Screenshots
 

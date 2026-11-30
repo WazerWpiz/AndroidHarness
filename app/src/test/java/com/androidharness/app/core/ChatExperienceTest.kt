@@ -53,6 +53,15 @@ class ChatExperienceTest {
         assertTrue(utc.contains("Current local date: 2026-10-21 (UTC)"))
     }
 
+    @Test fun chatPromptTeachesCompanionAsAnAppFeature() {
+        val prompt = ChatExperience.systemPrompt()
+        assertTrue(prompt.contains("Companion"))
+        assertTrue(prompt.contains("Settings → Subagent"))
+        assertTrue(prompt.contains("app_settings_find"))
+        assertTrue(prompt.contains("silent by design"))
+        assertTrue(prompt.contains("Never search the workspace files for \"companion\""))
+    }
+
     @Test fun titlesUseTheUsersWordsWithoutAttachmentBodies() {
         assertEquals("Help me brainstorm an idea", ChatExperience.title("  Help me\nbrainstorm an idea  "))
         assertEquals("Review this", ChatExperience.title("Review this\n\n[Attached file: notes.txt (text/plain, 12 B)]\n```\nprivate text\n```"))

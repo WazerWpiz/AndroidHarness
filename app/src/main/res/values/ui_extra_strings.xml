@@ -384,6 +384,27 @@
     <string name="recursive_subagents_depth_desc" translatable="false">How deep sub-agents may nest. 1 means subagents cannot spawn; 2 allows one more level.</string>
     <string name="recursive_subagents_subcalls_title" translatable="false">Max sub-calls per turn</string>
     <string name="recursive_subagents_subcalls_desc" translatable="false">Most task sub-calls one subagent turn may start. Each sub-call is a full model call.</string>
+    <string name="companion_title" translatable="false">Companion</string>
+    <string name="companion_desc" translatable="false">A companion that thinks on its own inside the app. Off by default; it only speaks when something matters, and you can turn it off any time.</string>
+    <string name="companion_permission_read_status_title" translatable="false">Read app status</string>
+    <string name="companion_permission_read_status_desc" translatable="false">Let the companion read automation, run and quota status.</string>
+    <string name="companion_permission_change_settings_title" translatable="false">Change settings</string>
+    <string name="companion_permission_change_settings_desc" translatable="false">Let the companion change non-sensitive settings. Security settings are never included.</string>
+    <string name="companion_permission_navigate_title" translatable="false">Open pages</string>
+    <string name="companion_permission_navigate_desc" translatable="false">Let the companion open pages and navigate inside the app.</string>
+    <string name="companion_permission_run_automation_title" translatable="false">Run tasks &amp; automations</string>
+    <string name="companion_permission_run_automation_desc" translatable="false">Let the companion start or stop runs and automations.</string>
+    <string name="companion_permission_write_memory_title" translatable="false">Write memory</string>
+    <string name="companion_permission_write_memory_desc" translatable="false">Let the companion write to long-term memory.</string>
+    <string name="companion_permission_send_message_title" translatable="false">Send messages</string>
+    <string name="companion_permission_send_message_desc" translatable="false">Let the companion send messages to its own chat. Without this it only thinks silently.</string>
+    <string name="companion_metrics_title" translatable="false">Companion metrics</string>
+    <string name="companion_metrics_speak_precision" translatable="false">Speak precision</string>
+    <string name="companion_metrics_ignore_rate" translatable="false">Ignore rate</string>
+    <string name="companion_metrics_corrections_week" translatable="false">Corrections / week</string>
+    <string name="companion_metrics_daily_cost" translatable="false">Cost today</string>
+    <string name="companion_metrics_false_speak" translatable="false">False speaks</string>
+    <string name="companion_metrics_out_of_permission" translatable="false">Out-of-permission actions</string>
     <string name="subagents_deck_title">Subagents</string>
     <string name="subagents_open_chat">Open chat</string>
     <string name="subagents_collapse">Collapse subagent popup</string>

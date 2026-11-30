@@ -163,7 +163,7 @@ class AppSettingsToolsTest {
     @Test fun theUserOnlyRuleIsVisibleToTheModelAndDoesNotTouchOtherSettings() {
         val line = AgentSettingsCatalog["subagents_enabled"]!!.describe(defaults)
         assertTrue(line, line.contains("only the user can set it to true"))
-        val userOnly = setOf("subagents_enabled", "permission_mode", "local_model_experimental")
+        val userOnly = setOf("subagents_enabled", "permission_mode", "local_model_experimental", "companion_enabled")
         assertTrue(AgentSettingsCatalog.all.filter { it.key !in userOnly }.all { it.userOnlyValues.isEmpty() })
         val mixed = tool(defaults.copy(subagentsEnabled = false)).plan(
             args("""{"changes":[{"key":"subagents_enabled","value":"true"},{"key":"show_todo_list","value":"false"}]}"""),
@@ -205,6 +205,45 @@ class AppSettingsToolsTest {
         val result = AppSettingsFindTool { defaults.copy(rumbleStrength = 42) }.execute(args("""{"query":"rumble strength"}"""), ToolContext(FileFs(File("."))))
         assertTrue(result.output.contains("rumble_strength = 42"))
         assertTrue(result.output.lineSequence().first { it.startsWith("- ") }.contains("rumble"))
+    }
+
+    @Test fun findCompanionReturnsTheToggleWithItsCurrentValue() = runBlocking {
+        assertTrue(AgentSettingsCatalog.search("companion").any { it.key == "companion_enabled" })
+        assertEquals("false", AgentSettingsCatalog["companion_enabled"]!!.read(defaults))
+        assertEquals("true", AgentSettingsCatalog["companion_enabled"]!!.read(defaults.copy(companionEnabled = true)))
+        val result = AppSettingsFindTool { defaults }.execute(args("""{"query":"companion"}"""), ToolContext(FileFs(File("."))))
+        assertTrue(result.output.contains("companion_enabled = false"))
+    }
+
+    @Test fun theAgentCanNeverChangeTheCompanionToggle() {
+        // Off by default: turning it on is refused, with a handoff to the Subagent page.
+        val on = tool().plan(args("""{"changes":[{"key":"companion_enabled","value":"true"}]}"""), defaults)
+        assertTrue(on.changes.isEmpty())
+        assertEquals(1, on.errors.size)
+        assertTrue(on.errors.single(), on.errors.single().contains("can only be set to true by the user"))
+        val link = on.todos.single()
+        assertEquals("SUBAGENT", link.page)
+        assertEquals("companion_enabled", link.key)
+        // On: turning it off is refused too — both values are user-only.
+        val enabled = defaults.copy(companionEnabled = true)
+        for (spelling in listOf("false", "off", "Disable", "NO", "0")) {
+            val plan = tool(enabled).plan(args("""{"changes":[{"key":"companion_enabled","value":"$spelling"}]}"""), enabled)
+            assertTrue("$spelling must not change anything", plan.changes.isEmpty())
+            assertEquals(1, plan.errors.size)
+            assertTrue(plan.errors.single(), plan.errors.single().contains("can only be set to false by the user"))
+            assertEquals("SUBAGENT", plan.todos.single().page)
+            assertEquals("companion_enabled", plan.todos.single().key)
+        }
+        // Asking for the value it already has is a no-op, not an error.
+        val sameAsNow = tool().plan(args("""{"changes":[{"key":"companion_enabled","value":"false"}]}"""), defaults)
+        assertTrue(sameAsNow.changes.isEmpty() && sameAsNow.errors.isEmpty())
+    }
+
+    @Test fun companionUserOnlyRuleIsVisibleToTheModel() {
+        val line = AgentSettingsCatalog["companion_enabled"]!!.describe(defaults)
+        assertTrue(line, line.contains("companion_enabled = false"))
+        assertTrue(line, line.contains("only the user can set it to true or false"))
+        assertTrue(line, line.contains("SUBAGENT"))
     }
 
     @Test fun aNewPaletteAppliesWithoutAFalseErrorAboutColorPalette() {

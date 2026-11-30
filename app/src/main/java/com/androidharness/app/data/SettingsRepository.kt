@@ -40,6 +40,17 @@ data class AppSettings(
     val maxRecursiveDepth: Int = 1,
     /** P17: most `task` sub-calls one subagent turn may start. */
     val maxSubcallsPerTurn: Int = 8,
+    /**
+     * P18 step 1: the companion ("humanoid" in-app agent). Off by
+     * default. User-only — the agent settings catalog deliberately does
+     * NOT list this or the permissions below, so `app_settings_change`
+     * cannot turn the companion on or grant it anything.
+     */
+    val companionEnabled: Boolean = false,
+    /** P18 step 1: companion permissions granted by the user, per capability (ids from CompanionPermission). Empty = nothing granted. */
+    val companionPermissions: Set<String> = emptySet(),
+    /** P18 step 1: the companion's own chat session id, created once on first enable. Null = not created yet. */
+    val companionSessionId: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val colorPalette: ThemePalette = ThemePalette.BLUE,
@@ -353,6 +364,9 @@ class SettingsRepository(private val context: Context) {
         val RECURSIVE_SUBAGENTS = booleanPreferencesKey("recursive_subagents_enabled")
         val MAX_RECURSIVE_DEPTH = intPreferencesKey("max_recursive_depth")
         val MAX_SUBCALLS_PER_TURN = intPreferencesKey("max_subcalls_per_turn")
+        val COMPANION_ENABLED = booleanPreferencesKey("companion_enabled")
+        val COMPANION_PERMISSIONS = stringSetPreferencesKey("companion_permissions")
+        val COMPANION_SESSION_ID = stringPreferencesKey("companion_session_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val DEBUG_CONSOLE_ENABLED = booleanPreferencesKey("debug_console_enabled")
@@ -510,6 +524,10 @@ class SettingsRepository(private val context: Context) {
             recursiveSubagentsEnabled = prefs[Keys.RECURSIVE_SUBAGENTS] ?: false,
             maxRecursiveDepth = (prefs[Keys.MAX_RECURSIVE_DEPTH] ?: 1).coerceIn(1, 2),
             maxSubcallsPerTurn = (prefs[Keys.MAX_SUBCALLS_PER_TURN] ?: 8).coerceIn(1, 8),
+            companionEnabled = prefs[Keys.COMPANION_ENABLED] ?: false,
+            companionPermissions = (prefs[Keys.COMPANION_PERMISSIONS] ?: emptySet())
+                .filter { com.androidharness.app.companion.CompanionPermission.fromId(it) != null }.toSet(),
+            companionSessionId = prefs[Keys.COMPANION_SESSION_ID]?.takeIf { it.isNotBlank() },
             themeMode = prefs[Keys.THEME_MODE]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
@@ -709,6 +727,10 @@ class SettingsRepository(private val context: Context) {
             p[Keys.RECURSIVE_SUBAGENTS] = s.recursiveSubagentsEnabled
             p[Keys.MAX_RECURSIVE_DEPTH] = s.maxRecursiveDepth.coerceIn(1, 2)
             p[Keys.MAX_SUBCALLS_PER_TURN] = s.maxSubcallsPerTurn.coerceIn(1, 8)
+            p[Keys.COMPANION_ENABLED] = s.companionEnabled
+            p[Keys.COMPANION_PERMISSIONS] = s.companionPermissions
+                .filter { com.androidharness.app.companion.CompanionPermission.fromId(it) != null }.toSet()
+            p[Keys.COMPANION_SESSION_ID] = s.companionSessionId.orEmpty()
             p[Keys.DISABLED_SKILLS] = s.disabledSkills
             p[Keys.WEB_SEARCH_PROVIDER] = s.webSearchProvider
             p[Keys.DISABLED_SEARCH_PROVIDERS] = s.disabledSearchProviders.filterTo(HashSet()) { it in WEB_SEARCH_PROVIDERS }
@@ -905,6 +927,26 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMaxSubcallsPerTurn(count: Int) {
         context.settingsStore.edit { it[Keys.MAX_SUBCALLS_PER_TURN] = count.coerceIn(1, 8) }
+    }
+
+    /** P18 step 1: master companion toggle. User-only (not in the agent settings catalog). */
+    suspend fun setCompanionEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.COMPANION_ENABLED] = enabled }
+    }
+
+    /** P18 step 1: grant or revoke one companion permission. Unknown ids are ignored. User-only. */
+    suspend fun setCompanionPermission(id: String, granted: Boolean) {
+        if (com.androidharness.app.companion.CompanionPermission.fromId(id) == null) return
+        context.settingsStore.edit {
+            val current = (it[Keys.COMPANION_PERMISSIONS] ?: emptySet()).toMutableSet()
+            if (granted) current += id else current -= id
+            it[Keys.COMPANION_PERMISSIONS] = current
+        }
+    }
+
+    /** P18 step 1: remember the companion's chat session id. Bookkeeping only — never shown in Settings. */
+    suspend fun setCompanionSessionId(id: String) {
+        context.settingsStore.edit { it[Keys.COMPANION_SESSION_ID] = id }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

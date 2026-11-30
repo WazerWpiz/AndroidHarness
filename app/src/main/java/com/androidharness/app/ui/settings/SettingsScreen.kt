@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -139,6 +140,8 @@ import androidx.compose.ui.unit.dp
 import com.androidharness.app.AppContainer
 import com.androidharness.app.R
 import com.androidharness.app.agent.PermissionMode
+import com.androidharness.app.companion.CompanionAuditLog
+import com.androidharness.app.companion.CompanionMetrics
 import com.androidharness.app.llm.effectiveApiKey
 import com.androidharness.app.data.AppSettings
 import com.androidharness.app.data.ChatBackupException
@@ -558,6 +561,29 @@ private fun SettingsScreenContent(
                                 onRecursiveSubagents = { scope.launch { container.settings.setRecursiveSubagentsEnabled(it) } },
                                 onMaxRecursiveDepth = { scope.launch { container.settings.setMaxRecursiveDepth(it) } },
                                 onMaxSubcallsPerTurn = { scope.launch { container.settings.setMaxSubcallsPerTurn(it) } },
+                            )
+                            // P18 step 1: silent companion host. The wake runs
+                            // only on the OFF -> ON transition; a failed wake
+                            // must never crash Settings (the toggle stays ON
+                            // and the next toggle retries it).
+                            val companionMetrics = remember {
+                                CompanionMetrics.compute(
+                                    CompanionAuditLog.at(container.appContext.filesDir).readAll()
+                                )
+                            }
+                            CompanionSettingsSection(
+                                settings = settings,
+                                onCompanionEnabled = { enabled ->
+                                    scope.launch {
+                                        container.settings.setCompanionEnabled(enabled)
+                                        if (enabled) runCatching { container.companion.wake() }
+                                            .onFailure { Log.w("Companion", "wake failed", it) }
+                                    }
+                                },
+                                onCompanionPermission = { permission, granted ->
+                                    scope.launch { container.settings.setCompanionPermission(permission.id, granted) }
+                                },
+                                metrics = companionMetrics,
                             )
                         }
                         SettingsPage.LOCAL_MODELS -> LocalModelsSection(container, scrollContent = true)
