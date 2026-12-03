@@ -969,6 +969,21 @@ private fun WebPageView(
                                     openDevTools()
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text(uiContext.getString(R.string.gecko_browser_open_page)) },
+                                leadingIcon = { Icon(Icons.Outlined.Extension, contentDescription = null) },
+                                enabled = !isWorkspaceHtml(currentUrl),
+                                onClick = {
+                                    browserToolbarMenu = false
+                                    if (!isWorkspaceHtml(currentUrl)) {
+                                        runCatching {
+                                            context.startActivity(
+                                                com.androidharness.app.ui.gecko.GeckoBrowserActivity.intent(context, currentUrl),
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                             preferredExtensionBrowser?.let { preferred ->
                                 DropdownMenuItem(
                                     text = {
