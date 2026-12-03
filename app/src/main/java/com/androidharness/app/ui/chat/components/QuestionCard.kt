@@ -144,8 +144,21 @@ private fun QuestionCardBody(question: QuestionRequest, onAnswer: (String) -> Un
             }
 
             if (question.options.isNotEmpty()) {
+                if (!question.multiSelect) {
+                    // One tap sends the answer straight away — no separate Send tap.
+                    FollowUpChips(
+                        suggestions = question.options,
+                        recommendedIndices = question.recommended.toSet(),
+                        enabled = !submitted,
+                    ) { option ->
+                        if (!submitted) {
+                            submitted = true
+                            onAnswer(option)
+                        }
+                    }
+                } else {
                 Column(
-                    Modifier.fillMaxWidth().let { if (question.multiSelect) it else it.selectableGroup() },
+                    Modifier.fillMaxWidth().selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     val last = question.options.lastIndex
@@ -193,6 +206,7 @@ private fun QuestionCardBody(question: QuestionRequest, onAnswer: (String) -> Un
                         }
                     }
                 }
+                }
             }
 
             if (writing) {
@@ -239,6 +253,9 @@ private fun QuestionCardBody(question: QuestionRequest, onAnswer: (String) -> Un
                 }
             }
 
+            // Single-select chip answers send on tap; the big button is only
+            // needed for a written answer, a multi-pick, or to show it was sent.
+            if (writing || question.multiSelect || submitted) {
             Button(
                 onClick = { if (answer.isNotBlank() && !submitted) { submitted = true; onAnswer(answer) } },
                 enabled = answer.isNotBlank() && !submitted,
@@ -249,6 +266,7 @@ private fun QuestionCardBody(question: QuestionRequest, onAnswer: (String) -> Un
                     style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.width(8.dp))
                 Icon(if (submitted) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(20.dp))
+            }
             }
         }
     }

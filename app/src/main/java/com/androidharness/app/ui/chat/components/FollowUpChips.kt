@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.androidharness.app.R
@@ -46,9 +47,19 @@ private val ChipPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
  * Next-question chips under the latest answer, as Expressive buttons that
  * morph when pressed. They hop in one after another the first time they
  * appear.
+ *
+ * [recommendedIndices] marks the options the agent recommends; those chips
+ * get a filled tonal emphasis. [enabled] disables every chip, e.g. after the
+ * user already answered.
  */
 @Composable
-internal fun FollowUpChips(suggestions: List<String>, onDigDeeper: (() -> Unit)? = null, onSelect: (String) -> Unit) {
+internal fun FollowUpChips(
+    suggestions: List<String>,
+    onDigDeeper: (() -> Unit)? = null,
+    recommendedIndices: Set<Int> = emptySet(),
+    enabled: Boolean = true,
+    onSelect: (String) -> Unit,
+) {
     if (suggestions.isEmpty() && onDigDeeper == null) return
     val context = LocalContext.current
     val setKey = (listOf(onDigDeeper != null) + suggestions).joinToString("\u0000")
@@ -63,24 +74,38 @@ internal fun FollowUpChips(suggestions: List<String>, onDigDeeper: (() -> Unit)?
         var order = 0
         // Reruns the question with Deep search as a new answer version.
         if (onDigDeeper != null) {
-            FilledTonalButton(onClick = onDigDeeper, contentPadding = ChipPadding,
+            FilledTonalButton(onClick = onDigDeeper, contentPadding = ChipPadding, enabled = enabled,
                 modifier = Modifier.height(36.dp).hopIn(order++, animate)) {
                 Icon(Icons.Outlined.TravelExplore, null, Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.chat_dig_deeper), style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
-        suggestions.forEach { suggestion ->
-            OutlinedButton(
-                onClick = { onSelect(suggestion) },
-                contentPadding = ChipPadding,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.height(36.dp).hopIn(order++, animate),
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(6.dp))
-                Text(suggestion, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        suggestions.forEachIndexed { index, suggestion ->
+            if (index in recommendedIndices) {
+                FilledTonalButton(
+                    onClick = { onSelect(suggestion) },
+                    contentPadding = ChipPadding,
+                    enabled = enabled,
+                    modifier = Modifier.height(36.dp).hopIn(order++, animate),
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(suggestion, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSelect(suggestion) },
+                    contentPadding = ChipPadding,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    enabled = enabled,
+                    modifier = Modifier.height(36.dp).hopIn(order++, animate),
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(suggestion, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
