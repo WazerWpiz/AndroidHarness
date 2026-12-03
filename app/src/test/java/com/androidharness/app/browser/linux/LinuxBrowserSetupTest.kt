@@ -108,6 +108,13 @@ class LinuxBrowserSetupTest {
         assertNull(request.header("Range"))
     }
 
+    @Test fun `extraction always uses busybox tar`() {
+        assertEquals(
+            listOf("/prefix/bin/busybox", "tar", "-xzf", "/cache/abc.tar.gz", "-C", "/staging"),
+            extractCommand("/prefix/bin/busybox", "/cache/abc.tar.gz", "/staging"),
+        )
+    }
+
     @Test fun `setup state json round-trips`() {
         val state = LinuxBrowserSetupState(
             prootInstalled = true,

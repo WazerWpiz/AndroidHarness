@@ -394,14 +394,9 @@ class LinuxBrowserSetup(
         if (stagingDir.exists()) stagingDir.deleteRecursively()
         stagingDir.mkdirs()
         val busybox = File(linuxEnv.prefix, "bin/busybox")
-        val tarBin = File(linuxEnv.prefix, "bin/tar").takeIf { it.canExecute() } ?: busybox
         for ((index, layer) in layers.withIndex()) {
             onProgress(LinuxBrowserSetupProgress("rootfs", log = "Extracting layer ${index + 1}/${layers.size}…"))
-            val extract = if (tarBin == busybox) {
-                listOf(busybox.absolutePath, "tar", "-xzf", layer.absolutePath, "-C", stagingDir.absolutePath)
-            } else {
-                listOf(tarBin.absolutePath, "-xzf", layer.absolutePath, "-C", stagingDir.absolutePath)
-            }
+            val extract = extractCommand(busybox.absolutePath, layer.absolutePath, stagingDir.absolutePath)
             val process = ProcessBuilder(extract)
                 .redirectErrorStream(true)
                 .start()
@@ -509,3 +504,13 @@ internal fun buildBlobRequest(digest: String, existing: Long, token: String?): R
     OciPull.resumeRangeHeader(existing)?.let { builder.header("Range", it) }
     return builder.build()
 }
+
+/**
+ * The tar command for rootfs extraction. Always busybox tar: the Termux
+ * `tar` binary in this prefix failed to start on-device (EACCES) even
+ * though canExecute() was true, while busybox — the binary the prefix
+ * itself was built with — always runs. Kept top-level so a unit test can
+ * pin this choice.
+ */
+internal fun extractCommand(busyboxPath: String, layerPath: String, stagingPath: String): List<String> =
+    listOf(busyboxPath, "tar", "-xzf", layerPath, "-C", stagingPath)
