@@ -605,11 +605,7 @@ private fun SettingsScreenContent(
                         SettingsPage.SEARCH -> WebSearchSettingsSection(container)
                         SettingsPage.MCP -> McpSection(container, onOpenPlugins = { openPage(SettingsPage.PLUGINS) },
                             onOpenConfiguration = { openPage(SettingsPage.CONFIGURATION) })
-                        SettingsPage.BROWSER -> {
-                            InAppBrowserSection()
-                            Spacer(Modifier.height(12.dp))
-                            ExtensionBrowserSection()
-                        }
+                        SettingsPage.BROWSER -> ExtensionBrowserSection()
                         SettingsPage.TELEGRAM -> TelegramSection(container)
                         SettingsPage.WORKSPACE -> {
                             RememberedPermissionsSection(container)

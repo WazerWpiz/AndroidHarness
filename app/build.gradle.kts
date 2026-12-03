@@ -66,10 +66,9 @@ android {
         versionName = "4.1"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("boolean", "PLAY_DISTRIBUTION", (distributionChannel == "play").toString())
-        // GeckoView carries a full Gecko engine per ABI (~150 MB of libxul.so
-        // each), so shipping all four made the debug APK 633 MB. This build
-        // targets 64-bit ARM phones only: the APK no longer installs on 32-bit
-        // ARM, or on x86/x86_64 emulators and Chromebooks.
+        // The native build only produces arm64-v8a, so this build targets
+        // 64-bit ARM phones only: the APK no longer installs on 32-bit ARM,
+        // or on x86/x86_64 emulators and Chromebooks.
         ndk { abiFilters += listOf("arm64-v8a") }
         if (hasNdk) {
             externalNativeBuild {
@@ -159,8 +158,7 @@ android {
     packaging {
         // Store the native libraries compressed instead of page-aligned. The
         // agent's local runtime dlopen()s its .so from disk, and compressing
-        // the rest (Gecko's libxul above all) shrinks the APK download; the
-        // first launch unpacks them once.
+        // the rest shrinks the APK download; the first launch unpacks them once.
         jniLibs.useLegacyPackaging = true
         // Delivered separately by Play or the pinned GitHub runtime package.
         jniLibs.excludes += "**/libggml-vulkan.so"
@@ -289,10 +287,6 @@ dependencies {
     implementation(libs.shizuku.provider)
     // In-app code editor (gutter, undo/redo, search engine) for the file manager.
     implementation(libs.sora.editor)
-    // GeckoView: the only Chromium-free engine on Android that runs real
-    // WebExtensions. It powers the user's own browser screen; the preview sheet
-    // and the agent's browser_* tools keep using android.webkit.WebView.
-    implementation(libs.geckoview)
 
     testImplementation(libs.junit)
 

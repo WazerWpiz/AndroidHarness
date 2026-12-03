@@ -25,8 +25,6 @@ commonsNet = "3.13.0"
 xz = "1.12"
 shizuku = "13.1.5"
 soraEditor = "0.23.6"
-# Release-channel GeckoView. Only published on Mozilla's own Maven repo, not Maven Central.
-geckoView = "161.0.20261130185826"
 
 [libraries]
 # On-device text recognition with the Latin model built into the app; no Play Services download.
@@ -63,7 +61,6 @@ commons-compress = { module = "org.apache.commons:commons-compress", version.ref
 commons-net = { module = "commons-net:commons-net", version.ref = "commonsNet" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
 sora-editor = { module = "io.github.Rosemoe.sora-editor:editor", version.ref = "soraEditor" }
-geckoview = { module = "org.mozilla.geckoview:geckoview", version.ref = "geckoView" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 junit = { module = "junit:junit", version = "4.13.2" }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -43,19 +42,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.androidharness.app.R
 import com.androidharness.app.browser.ExtensionBrowsers
-import com.androidharness.app.browser.gecko.geckoAddressUrl
-import com.androidharness.app.ui.gecko.GeckoBrowserActivity
+import com.androidharness.app.browser.browserAddressUrl
 
 /**
  * The single answer to "where should this page open?".
  *
- * Two entries used to compete in the preview overflow — one per installed
- * extension browser, one for the bundled GeckoView screen and one for the
- * system chooser — which read as four variations of the same action. They are
- * one entry now, and this sheet is what it opens: type or adjust the address,
- * then pick a destination. The composer button opens exactly the same sheet, so
- * there is one implementation of the choice and one place that knows which
- * browsers actually exist on this device.
+ * Several entries used to compete in the preview overflow — one per installed
+ * extension browser and one for the system chooser — which read as variations
+ * of the same action. They are one entry now, and this sheet is what it opens:
+ * type or adjust the address, then pick a destination. The composer button
+ * opens exactly the same sheet, so there is one implementation of the choice
+ * and one place that knows which browsers actually exist on this device.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,7 +111,7 @@ internal fun BrowserLauncherSheet(
                                 launch(
                                     runCatching {
                                         context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(geckoAddressUrl(address)))
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(browserAddressUrl(address)))
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                         )
                                     }.isSuccess,
@@ -131,19 +128,6 @@ internal fun BrowserLauncherSheet(
                 launch(opened)
             }
 
-            BrowserChoiceRow(
-                icon = Icons.Outlined.Language,
-                title = stringResource(R.string.browser_open_in_app),
-                subtitle = stringResource(R.string.browser_open_in_app_hint),
-                enabled = ready,
-                onClick = {
-                    dismissThen(
-                        runCatching {
-                            context.startActivity(GeckoBrowserActivity.intent(context, geckoAddressUrl(address)))
-                        }.isSuccess,
-                    )
-                },
-            )
             extensionBrowsers.forEach { browser ->
                 HorizontalDivider(Modifier.padding(horizontal = 20.dp))
                 BrowserChoiceRow(
@@ -152,7 +136,7 @@ internal fun BrowserLauncherSheet(
                     subtitle = stringResource(R.string.browser_open_runs_extensions),
                     enabled = ready,
                     onClick = {
-                        dismissThen(ExtensionBrowsers.open(context, browser, geckoAddressUrl(address)))
+                        dismissThen(ExtensionBrowsers.open(context, browser, browserAddressUrl(address)))
                     },
                 )
             }
@@ -166,7 +150,7 @@ internal fun BrowserLauncherSheet(
                     dismissThen(
                         runCatching {
                             context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(geckoAddressUrl(address)))
+                                Intent(Intent.ACTION_VIEW, Uri.parse(browserAddressUrl(address)))
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
                         }.isSuccess,

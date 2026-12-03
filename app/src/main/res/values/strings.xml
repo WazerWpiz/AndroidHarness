@@ -1382,72 +1382,14 @@
     <string name="stream_writes_detected">Models detected so far: %1$d</string>
 
     <!--
-        The GeckoView browser screen. English only like the browser hand-off
-        strings in browser_extension_strings.xml: the page names Gecko, Firefox
-        add-ons and .xpi files, and translating it before the store listing is
-        translated would only half-localise the screen. Removing the attribute
-        is all the localization parity tests need once translations exist.
-    -->
-    <string name="gecko_browser_settings_title" translatable="false">In-app extension browser</string>
-    <string name="gecko_browser_settings_desc" translatable="false">Opens pages in a browser bundled with Harness that runs Firefox extensions. The preview and the agent\'s browser stay on the in-app WebView.</string>
-    <string name="gecko_browser_open" translatable="false">Open extension browser</string>
-    <string name="gecko_browser_open_page" translatable="false">Open in in-app extension browser</string>
-    <string name="gecko_browser_address" translatable="false">Address</string>
-    <string name="gecko_browser_back" translatable="false">Back</string>
-    <string name="gecko_browser_forward" translatable="false">Forward</string>
-    <string name="gecko_browser_reload" translatable="false">Reload</string>
-    <string name="gecko_browser_stop" translatable="false">Stop</string>
-    <string name="gecko_browser_menu" translatable="false">Browser menu</string>
-    <string name="gecko_browser_more" translatable="false">More</string>
-    <string name="gecko_browser_extensions" translatable="false">Extensions</string>
-    <string name="gecko_browser_close" translatable="false">Close</string>
-    <string name="gecko_browser_install_file" translatable="false">Install from .xpi file</string>
-    <string name="gecko_browser_install_link" translatable="false">Install from link</string>
-    <string name="gecko_browser_link_title" translatable="false">Extension link</string>
-    <string name="gecko_browser_install" translatable="false">Install</string>
-    <string name="gecko_browser_cancel" translatable="false">Cancel</string>
-    <string name="gecko_browser_no_extensions" translatable="false">No extensions installed yet.</string>
-    <string name="gecko_browser_installed" translatable="false">%1$s installed</string>
-    <string name="gecko_browser_install_failed" translatable="false">Could not install: %1$s</string>
-    <string name="gecko_browser_list_failed" translatable="false">Could not read the extension list.</string>
-    <string name="gecko_browser_toggle_failed" translatable="false">Could not change that extension.</string>
-    <string name="gecko_browser_permissions_title" translatable="false">Allow %1$s?</string>
-    <string name="gecko_browser_permissions_body" translatable="false">This extension asks for:</string>
-    <string name="gecko_browser_allow" translatable="false">Allow</string>
-    <string name="gecko_browser_deny" translatable="false">Deny</string>
-    <string name="gecko_browser_enable" translatable="false">Enable %1$s</string>
-    <string name="gecko_browser_error_title" translatable="false">Page could not load</string>
-    <string name="gecko_browser_retry" translatable="false">Retry</string>
-    <string name="gecko_browser_error_not_started" translatable="false">The page never started loading.</string>
-    <string name="gecko_browser_error_failed" translatable="false">The page failed to load.</string>
-    <string name="gecko_browser_error_crashed" translatable="false">The browser engine stopped.</string>
-    <string name="gecko_browser_error_unknown_host" translatable="false">Unknown host.</string>
-    <string name="gecko_browser_error_connection_refused" translatable="false">Connection refused.</string>
-    <string name="gecko_browser_error_timeout" translatable="false">Connection timed out.</string>
-    <string name="gecko_browser_error_offline" translatable="false">No connection.</string>
-    <string name="gecko_browser_error_interrupted" translatable="false">Connection interrupted.</string>
-    <string name="gecko_browser_error_redirect" translatable="false">Too many redirects.</string>
-    <string name="gecko_browser_error_bad_address" translatable="false">Bad address.</string>
-    <string name="gecko_browser_error_protocol" translatable="false">Unknown protocol.</string>
-    <string name="gecko_browser_error_secure" translatable="false">Secure connection failed.</string>
-    <string name="gecko_browser_error_port" translatable="false">Port blocked.</string>
-    <string name="gecko_browser_error_file_missing" translatable="false">File not found.</string>
-    <string name="gecko_browser_error_file_denied" translatable="false">Cannot read file.</string>
-    <string name="gecko_browser_error_https_only" translatable="false">Only secure connections allowed.</string>
-    <string name="gecko_browser_error_damaged" translatable="false">Damaged page data.</string>
-    <string name="gecko_browser_error_proxy" translatable="false">Proxy connection failed.</string>
-
-    <!--
         The browser chooser shared by the composer button and the preview
-        overflow. English only for the same reason as the GeckoView block
-        above; removing translatable="false" is all the parity tests need once
-        translations exist.
+        overflow. English only like the browser hand-off strings in
+        browser_extension_strings.xml; removing translatable="false" is all
+        the parity tests need once translations exist.
     -->
     <string name="browser_open_title" translatable="false">Open in browser</string>
     <string name="browser_open_menu" translatable="false">Open in browser…</string>
     <string name="browser_open_address" translatable="false">Address</string>
-    <string name="browser_open_in_app" translatable="false">In-app extension browser</string>
-    <string name="browser_open_in_app_hint" translatable="false">Bundled GeckoView, runs Firefox extensions</string>
     <string name="browser_open_runs_extensions" translatable="false">Runs extensions</string>
     <string name="browser_open_system" translatable="false">System default</string>
     <string name="browser_open_system_hint" translatable="false">The browser Android opens links with</string>

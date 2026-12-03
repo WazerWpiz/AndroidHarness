@@ -728,8 +728,8 @@ private fun WebPageView(
 
     // A tapped link still opens in this WebView, because the agent's browser_*
     // tools drive that same view. The overflow's single "Open in browser…" entry
-    // is the escape hatch: it opens the shared chooser, which lists the bundled
-    // GeckoView screen, every installed extension browser and the system default.
+    // is the escape hatch: it opens the shared chooser, which lists every
+    // installed extension browser and the system default.
     var showBrowserLauncher by remember { mutableStateOf(false) }
 
     selectedElement?.let { selection ->
@@ -936,11 +936,10 @@ private fun WebPageView(
                                 },
                             )
                             // One entry, not one per destination: the chooser
-                            // inside decides between the bundled GeckoView
-                            // screen, an installed extension browser and the
-                            // system default, with the address in an editable
-                            // field. Four near-identical rows here read as four
-                            // names for the same action.
+                            // inside decides between an installed extension
+                            // browser and the system default, with the address
+                            // in an editable field. Four near-identical rows here
+                            // read as four names for the same action.
                             DropdownMenuItem(
                                 text = { Text(uiContext.getString(R.string.browser_open_menu)) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },

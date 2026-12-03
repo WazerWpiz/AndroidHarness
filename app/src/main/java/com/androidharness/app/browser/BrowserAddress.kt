@@ -1,13 +1,13 @@
-package com.androidharness.app.browser.gecko
+package com.androidharness.app.browser
 
 /**
- * Turns whatever the address bar received into a URL Gecko can load.
+ * Turns whatever the address field received into a URL a browser can open.
  *
  * Typing "example.com" is the common case, so a missing scheme means https
- * rather than a search: this screen is a browser, not a search box. Kept free of
- * Android types so a plain JVM test can cover it.
+ * rather than a search: this sheet is a launcher, not a search box. Kept free
+ * of Android types so a plain JVM test can cover it.
  */
-internal fun geckoAddressUrl(input: String): String {
+internal fun browserAddressUrl(input: String): String {
     val trimmed = input.trim()
     if (trimmed.isEmpty()) return "about:blank"
     val hasScheme = trimmed.contains("://") || trimmed.startsWith("about:", true) ||

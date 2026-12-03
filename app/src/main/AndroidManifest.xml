@@ -155,14 +155,6 @@
             </intent-filter>
         </activity>
 
-        <!-- The user's own browser, backed by GeckoView so installed extensions
-             run inside it. Not exported: nothing else may hand it a page. -->
-        <activity
-            android:name=".ui.gecko.GeckoBrowserActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection" />
-
         <activity-alias
             android:name=".ShareToChat"
             android:targetActivity=".MainActivity"
