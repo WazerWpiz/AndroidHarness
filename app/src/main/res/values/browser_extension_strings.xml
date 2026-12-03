@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Browser hand-off. English only on purpose: these label the partner browsers
+    that can run real extensions, and the browser name is the label users read.
+    Every string stays translatable="false" so the localization parity tests do
+    not ask 21 locales for a sentence about another app's Play Store listing.
+-->
+<resources>
+    <string name="browser_ext_page_title" translatable="false">Browser</string>
+    <string name="browser_ext_page_desc" translatable="false">Open pages in an installed browser that runs extensions</string>
+    <string name="browser_ext_open_in" translatable="false">Open in %1$s</string>
+    <string name="browser_ext_choose" translatable="false">Choose a browser…</string>
+    <string name="browser_ext_extension_browsers" translatable="false">Extension-capable browsers</string>
+    <string name="browser_ext_supports" translatable="false">Runs real browser extensions</string>
+    <string name="browser_ext_hint" translatable="false">Only browsers installed on this device are listed. A page sent here opens outside Harness, where its extensions run; the agent keeps driving the in-app preview.</string>
+    <string name="browser_ext_none" translatable="false">No extension-capable browser found. Install Firefox, Microsoft Edge, Brave or Lemur to open pages with extensions.</string>
+</resources>

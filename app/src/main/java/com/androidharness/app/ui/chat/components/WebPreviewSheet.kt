@@ -70,6 +70,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeveloperMode
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
@@ -113,6 +114,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.androidharness.app.browser.BrowserController
+import com.androidharness.app.browser.ExtensionBrowsers
+import com.androidharness.app.browser.InstalledExtensionBrowser
 import com.androidharness.app.core.ChatMessage
 import com.androidharness.app.core.LocalPortProbe
 import com.androidharness.app.core.WebResourceExtractor
@@ -725,6 +728,22 @@ private fun WebPageView(
     var selectionScreenshot by remember { mutableStateOf<String?>(null) }
     var capturingSelection by remember { mutableStateOf(false) }
 
+    // A tapped link still opens in this WebView, because the agent's browser_*
+    // tools drive that same view. These are the escape hatch: hand the page to an
+    // installed browser that can run extensions, which a WebView cannot.
+    var showExtensionBrowserPicker by remember { mutableStateOf(false) }
+    val extensionBrowsers = remember(context) { ExtensionBrowsers.installed(context) }
+    val preferredExtensionBrowser = remember(context, extensionBrowsers) {
+        ExtensionBrowsers.preferred(context, extensionBrowsers)
+    }
+    val openInExtensionBrowser: (InstalledExtensionBrowser) -> Unit = { browser ->
+        if (!ExtensionBrowsers.open(context, browser, currentUrl)) {
+            // The package is installed but refused the URL: fall back to Android's chooser
+            // instead of failing silently.
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))) }
+        }
+    }
+
     selectedElement?.let { selection ->
         AlertDialog(
             onDismissRequest = { selectedElement = null },
@@ -749,6 +768,35 @@ private fun WebPageView(
                 }) { Text(uiContext.getString(R.string.ui_send_to_agent)) }
             },
             dismissButton = { TextButton(onClick = { selectedElement = null }) { Text(uiContext.getString(R.string.settings_action_cancel)) } },
+        )
+    }
+
+    if (showExtensionBrowserPicker) {
+        AlertDialog(
+            onDismissRequest = { showExtensionBrowserPicker = false },
+            title = { Text(uiContext.getString(R.string.browser_ext_extension_browsers)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    extensionBrowsers.forEach { browser ->
+                        Text(
+                            browser.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showExtensionBrowserPicker = false
+                                    openInExtensionBrowser(browser)
+                                }
+                                .padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExtensionBrowserPicker = false }) {
+                    Text(uiContext.getString(R.string.settings_action_cancel))
+                }
+            },
         )
     }
 
@@ -921,6 +969,30 @@ private fun WebPageView(
                                     openDevTools()
                                 },
                             )
+                            preferredExtensionBrowser?.let { preferred ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(uiContext.getString(R.string.browser_ext_open_in, preferred.label))
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Extension, contentDescription = null, tint = scheme.primary) },
+                                    enabled = !isWorkspaceHtml(currentUrl),
+                                    onClick = {
+                                        browserToolbarMenu = false
+                                        if (!isWorkspaceHtml(currentUrl)) openInExtensionBrowser(preferred)
+                                    },
+                                )
+                                if (extensionBrowsers.size > 1) {
+                                    DropdownMenuItem(
+                                        text = { Text(uiContext.getString(R.string.browser_ext_choose)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Extension, contentDescription = null) },
+                                        enabled = !isWorkspaceHtml(currentUrl),
+                                        onClick = {
+                                            browserToolbarMenu = false
+                                            showExtensionBrowserPicker = true
+                                        },
+                                    )
+                                }
+                            }
                             DropdownMenuItem(
                                 text = { Text(uiContext.getString(R.string.ui_open_in_external_browser)) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },

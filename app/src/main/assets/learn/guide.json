@@ -3176,6 +3176,11 @@
           "kind": "screen",
           "target": "CODE",
           "label": "Open Code preview"
+        },
+        {
+          "kind": "settings",
+          "target": "BROWSER",
+          "label": "Pick the browser that opens a page"
         }
       ],
       "sources": [

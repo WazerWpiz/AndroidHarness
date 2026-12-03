@@ -302,6 +302,7 @@ internal fun settingsIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.GITHUB -> Icons.Rounded.Code
     SettingsPage.SEARCH -> Icons.Rounded.TravelExplore
     SettingsPage.MCP -> Icons.Rounded.Extension
+    SettingsPage.BROWSER -> Icons.Rounded.Extension
     SettingsPage.TELEGRAM -> Icons.AutoMirrored.Rounded.Send
     SettingsPage.WORKSPACE -> Icons.Rounded.Folder
     SettingsPage.BACKGROUND -> Icons.Rounded.Notifications

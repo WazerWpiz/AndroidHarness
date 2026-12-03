@@ -59,6 +59,7 @@ This fork is upstream AndroidHarness plus the features below — nothing else is
 - **Recursive sub-agents (P17).** Nested sub-agents and evolution sub-calls; suite v4, 22 tasks.
 - **Companion, silent host (P18 step 1).** Master toggle and six per-capability permissions, all off by default.
 - **Links open in the in-app Chromium preview.** A tapped web link renders in the app's own WebView instead of handing off to an external browser; only links it cannot render (mailto:, tel:, intent:, file:) still leave the app.
+- **Hand a page to an extension-capable browser.** A WebView cannot run browser extensions, so the preview sheet can send the current page to an installed Firefox, Microsoft Edge, Brave or Lemur, where its real extensions run. Settings → Browser lists only the ones installed on the device and saves the preferred one; the agent keeps controlling the in-app preview either way.
 
 ## Screenshots
 

@@ -193,6 +193,12 @@ internal enum class SettingsPage(
         R.string.settings_group_integrations,
         "mcp integrations servers transport",
     ),
+    BROWSER(
+        R.string.browser_ext_page_title,
+        R.string.browser_ext_page_desc,
+        R.string.settings_group_integrations,
+        "browser extension extensions firefox edge brave lemur open external link preview webview addon add-on ublock",
+    ),
     TELEGRAM(
         R.string.settings_page_telegram_title,
         R.string.settings_page_telegram_desc,
@@ -313,7 +319,7 @@ internal val settingsHomePages = listOf(
     SettingsPage.ASSISTANT,
     SettingsPage.MODELS, SettingsPage.CONNECTED_ACCOUNTS, SettingsPage.LOCAL_MODELS, SettingsPage.NINE_ROUTER,
     SettingsPage.CHAT_OPTIONS, SettingsPage.CODING, SettingsPage.MEMORY, SettingsPage.VOICE, SettingsPage.LIVE_MODE,
-    SettingsPage.SEARCH, SettingsPage.MCP, SettingsPage.GITHUB, SettingsPage.TELEGRAM,
+    SettingsPage.SEARCH, SettingsPage.MCP, SettingsPage.BROWSER, SettingsPage.GITHUB, SettingsPage.TELEGRAM,
     SettingsPage.APPEARANCE, SettingsPage.LANGUAGE, SettingsPage.RUMBLE,
     SettingsPage.PRIVACY, SettingsPage.BACKGROUND, SettingsPage.STORAGE,
     SettingsPage.BACKUP, SettingsPage.SYNC, SettingsPage.FTP_SERVER, SettingsPage.USAGE,
