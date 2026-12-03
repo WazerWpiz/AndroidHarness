@@ -504,18 +504,19 @@ object LiveEvaluator {
         var readable = false
         val text = buildString {
             files.forEach { (label, content) ->
-                when {
-                    content == null -> append("=== ").append(label).append(" (not found) ===\n")
-                    left <= 0 -> append("=== ").append(label)
-                        .append(" (omitted: sub-call slice budget reached) ===\n")
-                    else -> {
-                        readable = true
-                        val body = if (content.length <= left) content
-                        else content.take(left) + "\n[slice budget reached: narrow the line range]"
-                        left -= body.length
-                        append("=== ").append(label).append(" ===\n").append(body).append('\n')
-                    }
+                if (content == null) {
+                    append("=== ").append(label).append(" (not found) ===\n")
+                    return@forEach
                 }
+                if (left <= 0) {
+                    append("=== ").append(label).append(" (omitted: sub-call slice budget reached) ===\n")
+                    return@forEach
+                }
+                readable = true
+                val body = if (content.length <= left) content
+                else content.take(left) + "\n[slice budget reached: narrow the line range]"
+                left -= body.length
+                append("=== ").append(label).append(" ===\n").append(body).append('\n')
             }
         }
         return text to readable
