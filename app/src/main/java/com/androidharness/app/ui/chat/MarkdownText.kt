@@ -1002,10 +1002,15 @@ internal fun bareUrlAt(text: String, start: Int, end: Int = text.length): String
     return url
 }
 
-/** External links go to the system browser; chats route localhost to their preview. */
+/**
+ * Web links open in the app's own Chromium preview (the same WebView the
+ * agent drives), so a tap never hands the reader off to an external
+ * browser. Screens without a preview, and links it cannot render, still
+ * use the system intent.
+ */
 private fun openMarkdownLink(context: android.content.Context, url: String, onOpenUrl: ((String) -> Unit)?) {
     if (WorkspaceFileReference.fromLink(url) != null || url.startsWith("file:", ignoreCase = true)) return
-    if (onOpenUrl != null && com.androidharness.app.core.LocalPortProbe.isLocalhostUrl(url)) onOpenUrl(url)
+    if (onOpenUrl != null && com.androidharness.app.core.InAppBrowserLink.canRender(url)) onOpenUrl(url)
     else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 

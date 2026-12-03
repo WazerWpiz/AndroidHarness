@@ -58,6 +58,7 @@ This fork is upstream AndroidHarness plus the features below — nothing else is
 - **Genome import computes ids (import fix).** Import recomputes genome ids from content.
 - **Recursive sub-agents (P17).** Nested sub-agents and evolution sub-calls; suite v4, 22 tasks.
 - **Companion, silent host (P18 step 1).** Master toggle and six per-capability permissions, all off by default.
+- **Links open in the in-app Chromium preview.** A tapped web link renders in the app's own WebView instead of handing off to an external browser; only links it cannot render (mailto:, tel:, intent:, file:) still leave the app.
 
 ## Screenshots
 
