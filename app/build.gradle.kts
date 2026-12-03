@@ -280,6 +280,10 @@ dependencies {
     implementation(libs.shizuku.provider)
     // In-app code editor (gutter, undo/redo, search engine) for the file manager.
     implementation(libs.sora.editor)
+    // GeckoView: the only Chromium-free engine on Android that runs real
+    // WebExtensions. It powers the user's own browser screen; the preview sheet
+    // and the agent's browser_* tools keep using android.webkit.WebView.
+    implementation(libs.geckoview)
 
     testImplementation(libs.junit)
 
