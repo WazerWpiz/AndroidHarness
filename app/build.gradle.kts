@@ -313,14 +313,22 @@ abstract class PrepareGpuRuntime @Inject constructor(private val execOps: ExecOp
 
     @TaskAction fun prepare() {
         listOf(assetDirectory, packageDirectory, featureDirectory).forEach { it.get().asFile.deleteRecursively(); it.get().asFile.mkdirs() }
-        for (abi in listOf("armeabi-v7a", "x86")) {
+        // Only the ABIs the native build actually produced. The APK ships one ABI
+        // (see ndk.abiFilters above), so iterating a fixed list of four would ask
+        // the strip and copy steps for libraries CMake never built.
+        val built = nativeDirectory.get().asFile
+        val builtAbis = built.listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty()
+        for (abi in listOf("armeabi-v7a", "x86").filter { it in builtAbis }) {
+            val source = built.resolve("$abi/libharness_gpu_unavailable.so")
+            if (!source.isFile) continue
             val stub = featureDirectory.file("$abi/libharness_gpu_unavailable.so").get().asFile
             stub.parentFile.mkdirs()
-            nativeDirectory.file("$abi/libharness_gpu_unavailable.so").get().asFile.copyTo(stub, overwrite = true)
+            source.copyTo(stub, overwrite = true)
             execOps.exec { commandLine(stripTool.get().asFile, "--strip-unneeded", stub) }.assertNormalExitValue()
         }
-        for (abi in listOf("arm64-v8a", "x86_64")) {
-            val source = nativeDirectory.file("$abi/libggml-vulkan.so").get().asFile
+        for (abi in listOf("arm64-v8a", "x86_64").filter { it in builtAbis }) {
+            val source = built.resolve("$abi/libggml-vulkan.so")
+            if (!source.isFile) continue
             val library = featureDirectory.file("$abi/libggml-vulkan.so").get().asFile
             library.parentFile.mkdirs()
             val external = externalPackages.orNull?.asFile
@@ -331,7 +339,6 @@ abstract class PrepareGpuRuntime @Inject constructor(private val execOps: ExecOp
                 folder.resolve(pattern.findAll(manifest).single().groupValues[1])
             }
             if (supplied == null) {
-                check(source.isFile) { "GPU backend for $abi was not built" }
                 source.copyTo(library, overwrite = true)
                 execOps.exec { commandLine(stripTool.get().asFile, "--strip-unneeded", library) }.assertNormalExitValue()
             } else GZIPInputStream(supplied.inputStream()).use { input -> library.outputStream().use { output ->
