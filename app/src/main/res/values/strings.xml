@@ -1416,4 +1416,21 @@
     <string name="gecko_browser_allow" translatable="false">Allow</string>
     <string name="gecko_browser_deny" translatable="false">Deny</string>
     <string name="gecko_browser_enable" translatable="false">Enable %1$s</string>
+
+    <!--
+        The browser chooser shared by the composer button and the preview
+        overflow. English only for the same reason as the GeckoView block
+        above; removing translatable="false" is all the parity tests need once
+        translations exist.
+    -->
+    <string name="browser_open_title" translatable="false">Open in browser</string>
+    <string name="browser_open_menu" translatable="false">Open in browser…</string>
+    <string name="browser_open_address" translatable="false">Address</string>
+    <string name="browser_open_in_app" translatable="false">In-app extension browser</string>
+    <string name="browser_open_in_app_hint" translatable="false">Bundled GeckoView, runs Firefox extensions</string>
+    <string name="browser_open_runs_extensions" translatable="false">Runs extensions</string>
+    <string name="browser_open_system" translatable="false">System default</string>
+    <string name="browser_open_system_hint" translatable="false">The browser Android opens links with</string>
+    <string name="browser_open_failed" translatable="false">That browser could not open the page.</string>
+    <string name="chat_link_open_failed" translatable="false">No app can open this link.</string>
 </resources>

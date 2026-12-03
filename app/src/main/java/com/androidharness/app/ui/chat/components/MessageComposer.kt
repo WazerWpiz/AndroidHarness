@@ -92,6 +92,7 @@ import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -204,6 +205,12 @@ internal fun MessageComposer(
     onAskAside: (() -> Unit)? = null,
     /** Opens hands-free Live Mode; null while the experiment is switched off. */
     onLiveMode: (() -> Unit)? = null,
+    /**
+     * Opens the browser chooser (address field plus installed browsers). Always
+     * visible, next to the attach button: opening a page is a primary action, not
+     * something to bury in the + menu or in Settings.
+     */
+    onOpenBrowser: () -> Unit = {},
     /** When true, send `onSilenceDetected` to auto-transcribe an idle locked recording. */
     autoSendEnabled: Boolean = false,
     /** Silence before auto-send in milliseconds (1000..5000, 100ms steps). */
@@ -653,6 +660,26 @@ internal fun MessageComposer(
                 verticalAlignment = if (isGroqActive) Alignment.CenterVertically else inputAlignment,
             ) {
                 Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) { leading() }
+                if (!isGroqActive) {
+                    Box(Modifier.width(slotSize), contentAlignment = Alignment.Center) {
+                        ExpressiveIconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                onOpenBrowser()
+                            },
+                            glassDecoration = false,
+                            modifier = Modifier.size(actionSize)
+                                .semantics { contentDescription = uiContext.getString(R.string.browser_open_title) },
+                            shape = RoundedCornerShape(corner),
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        ) {
+                            Icon(Icons.Outlined.Language, null, Modifier.size(18.dp))
+                        }
+                    }
+                }
                 if (!chatOnly && !isGroqActive) permissionControl?.let { control ->
                     Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { control() }
                 }
