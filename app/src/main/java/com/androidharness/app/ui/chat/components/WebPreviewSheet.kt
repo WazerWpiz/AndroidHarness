@@ -1147,6 +1147,37 @@ private fun WebPageView(
                                 pageTitle = view?.title ?: currentUrl.substringAfterLast('/')
                             }
 
+                            // A mailto:, tel:, intent: or market: link is not a
+                            // page. Handing it to loadUrl made WebView show its
+                            // own error page, so non-web schemes go to the app
+                            // that registered them instead.
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean {
+                                val uri = request?.url ?: return false
+                                when (uri.scheme?.lowercase()) {
+                                    // Everything the preview can render, and the
+                                    // asset-loader origin the workspace pages use.
+                                    null, "http", "https", "about", "data", "file", "blob" -> return false
+                                }
+                                val opened = runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, uri).apply {
+                                            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        },
+                                    )
+                                }.isSuccess
+                                if (!opened) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        uiContext.getString(R.string.chat_link_open_failed),
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                                return true
+                            }
+
                             override fun onReceivedError(
                                 view: WebView?,
                                 request: WebResourceRequest?,

@@ -500,23 +500,42 @@ object LiveEvaluator {
         files: List<Pair<String, String?>>,
         budget: Int = SUBCALL_PROMPT_MAX_CHARS,
     ): Pair<String, Boolean> {
-        var left = budget
+        // The ceiling covers everything this renderer emits, headers and cut
+        // markers included: a nested call pays tokens for the whole prompt, so
+        // counting only the file bodies let a call with many small files bust
+        // the budget by the sum of their headers. Names and markers still get
+        // their own small reserve, because a child that cannot tell what it did
+        // not see answers from partial input.
+        val markerBudget = (budget / 10 + 256).coerceAtMost(2_000)
+        var contentLeft = (budget - markerBudget).coerceAtLeast(0)
+        var markerLeft = markerBudget
         var readable = false
+        val omission = " (omitted: sub-call slice budget reached) ===\n"
         val text = buildString {
+            fun marker(line: String) {
+                if (line.length <= markerLeft) {
+                    append(line)
+                    markerLeft -= line.length
+                }
+            }
             files.forEach { (label, content) ->
                 if (content == null) {
-                    append("=== ").append(label).append(" (not found) ===\n")
+                    marker("=== $label (not found) ===\n")
                     return@forEach
                 }
-                if (left <= 0) {
-                    append("=== ").append(label).append(" (omitted: sub-call slice budget reached) ===\n")
+                val header = "=== $label ===\n"
+                if (contentLeft <= 0 || header.length > markerLeft) {
+                    marker("=== $label$omission")
                     return@forEach
                 }
+                markerLeft -= header.length
+                append(header)
                 readable = true
-                val body = if (content.length <= left) content
-                else content.take(left) + "\n[slice budget reached: narrow the line range]"
-                left -= body.length
-                append("=== ").append(label).append(" ===\n").append(body).append('\n')
+                val cut = "\n[slice budget reached: narrow the line range]"
+                val body = if (content.length <= contentLeft) content
+                else content.take((contentLeft - cut.length).coerceAtLeast(0)) + cut
+                contentLeft -= body.length
+                append(body).append('\n')
             }
         }
         return text to readable

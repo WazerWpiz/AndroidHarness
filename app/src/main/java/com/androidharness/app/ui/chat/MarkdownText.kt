@@ -1002,16 +1002,68 @@ internal fun bareUrlAt(text: String, start: Int, end: Int = text.length): String
     return url
 }
 
+/** Largest local file handed to another app; bigger ones are not copied into the cache. */
+private const val MAX_OPEN_FILE_BYTES = 32L * 1024 * 1024
+
+/**
+ * Opens a `file:` link through the system. A raw `file://` URI is refused
+ * (FileUriExposedException) as soon as the receiving app is not this one, so a
+ * readable local file is staged into the FileProvider's shared cache and shared
+ * as `content://`. Returns false when nothing could handle it.
+ */
+private fun openLocalFileLink(context: android.content.Context, url: String): Boolean = runCatching {
+    val file = Uri.parse(url).path?.let { java.io.File(it) }
+    val target = if (file != null && file.isFile) {
+        if (file.length() > MAX_OPEN_FILE_BYTES) return@runCatching false
+        val staged = java.io.File(
+            java.io.File(context.cacheDir, "shared").apply { mkdirs() },
+            "link-${System.currentTimeMillis()}-${file.name}",
+        )
+        file.copyTo(staged, overwrite = true)
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.update", staged)
+    } else {
+        Uri.parse(url)
+    }
+    context.startActivity(
+        Intent(Intent.ACTION_VIEW, target).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        },
+    )
+    true
+}.getOrDefault(false)
+
+/** A link that no installed app accepted says so, instead of looking like a missed tap. */
+private fun showLinkFailure(context: android.content.Context) {
+    android.widget.Toast.makeText(context, context.getString(R.string.chat_link_open_failed), android.widget.Toast.LENGTH_SHORT).show()
+}
+
 /**
  * Web links open in the app's own Chromium preview (the same WebView the
  * agent drives), so a tap never hands the reader off to an external
- * browser. Screens without a preview, and links it cannot render, still
- * use the system intent.
+ * browser. Screens without a preview, links it cannot render and `file:`
+ * links use the system intent, and a failure is reported rather than
+ * swallowed.
  */
 private fun openMarkdownLink(context: android.content.Context, url: String, onOpenUrl: ((String) -> Unit)?) {
-    if (WorkspaceFileReference.fromLink(url) != null || url.startsWith("file:", ignoreCase = true)) return
-    if (onOpenUrl != null && com.androidharness.app.core.InAppBrowserLink.canRender(url)) onOpenUrl(url)
-    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    // A workspace reference is drawn as its own clickable span and never reaches here.
+    if (WorkspaceFileReference.fromLink(url) != null) return
+    if (url.startsWith("file:", ignoreCase = true)) {
+        if (!openLocalFileLink(context, url)) showLinkFailure(context)
+        return
+    }
+    if (onOpenUrl != null && com.androidharness.app.core.InAppBrowserLink.canRender(url)) {
+        onOpenUrl(url)
+        return
+    }
+    val opened = runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }.isSuccess
+    if (!opened) showLinkFailure(context)
 }
 
 private data class StyledResult(
