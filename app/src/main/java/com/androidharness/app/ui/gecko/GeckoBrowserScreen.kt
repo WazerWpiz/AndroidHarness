@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -93,7 +94,7 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
                     geckoSession: GeckoSession,
                     url: String?,
                     perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
-                    hasUserGesture: Boolean?,
+                    hasUserGesture: Boolean,
                 ) {
                     // Null means the page has no address yet, e.g. during a data: load.
                     if (url != null) address = url
@@ -134,7 +135,7 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
     val refreshExtensions: () -> Unit = {
         GeckoExtensions.list(context).accept(
             { installed ->
-                extensions = installed.sortedBy { it.metaData.name.lowercase() }
+                extensions = installed.orEmpty().sortedBy { it.metaData.name.orEmpty().lowercase() }
                 extensionsLoaded = true
             },
             { message = context.getString(R.string.gecko_browser_list_failed) },
@@ -147,7 +148,7 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
             GeckoExtensions.installFromFile(context, uri).accept(
                 { installed ->
                     pendingExtensionCount -= 1
-                    message = context.getString(R.string.gecko_browser_installed, installed.metaData.name)
+                    message = context.getString(R.string.gecko_browser_installed, installed?.metaData?.name.orEmpty())
                     refreshExtensions()
                 },
                 { error ->
@@ -163,7 +164,7 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
         GeckoExtensions.installFromUrl(context, url).accept(
             { installed ->
                 pendingExtensionCount -= 1
-                message = context.getString(R.string.gecko_browser_installed, installed.metaData.name)
+                message = context.getString(R.string.gecko_browser_installed, installed?.metaData?.name.orEmpty())
                 refreshExtensions()
             },
             { error ->
@@ -427,7 +428,7 @@ private fun ExtensionRow(extension: WebExtension, onToggle: (Boolean) -> Unit) {
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                extension.metaData.name,
+                extension.metaData.name.orEmpty(),
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
