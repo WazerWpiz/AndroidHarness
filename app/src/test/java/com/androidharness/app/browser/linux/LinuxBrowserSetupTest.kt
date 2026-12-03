@@ -77,6 +77,21 @@ class LinuxBrowserSetupTest {
         assertNull(OciPull.digestHex("md5:$hex"))
     }
 
+    @Test fun `manifest and blob urls use the real registry host`() {
+        assertEquals(
+            "https://registry-1.docker.io/v2/library/debian/manifests/bookworm",
+            OciPull.manifestUrl(OciPull.TAG),
+        )
+        assertEquals(
+            "https://registry-1.docker.io/v2/library/debian/manifests/sha256:bbbb",
+            OciPull.manifestUrl("sha256:bbbb"),
+        )
+        assertEquals(
+            "https://registry-1.docker.io/v2/library/debian/blobs/sha256:bbbb",
+            OciPull.blobUrl("sha256:bbbb"),
+        )
+    }
+
     @Test fun `setup state json round-trips`() {
         val state = LinuxBrowserSetupState(
             prootInstalled = true,

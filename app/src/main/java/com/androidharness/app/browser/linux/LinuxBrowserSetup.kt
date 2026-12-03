@@ -122,6 +122,17 @@ internal object OciPull {
     /** "sha256:<hex>" → "<hex>", or null when the digest is not sha256. */
     fun digestHex(digest: String): String? =
         digest.removePrefix("sha256:").takeIf { digest.startsWith("sha256:") && it.length == 64 }
+
+    /**
+     * Registry URLs. Built here (not inline at the call site) so a test can
+     * pin the exact host: `$OciPull.REGISTRY_HOST` in a template would
+     * interpolate the OciPull object itself, not the constant.
+     */
+    fun manifestUrl(ref: String): String =
+        "https://$REGISTRY_HOST/v2/$REPOSITORY/manifests/$ref"
+
+    fun blobUrl(digest: String): String =
+        "https://$REGISTRY_HOST/v2/$REPOSITORY/blobs/$digest"
 }
 
 /**
@@ -228,14 +239,14 @@ class LinuxBrowserSetup(
     suspend fun downloadRootfs(onProgress: (LinuxBrowserSetupProgress) -> Unit): List<File> {
         val token = fetchRegistryToken(onProgress)
         val indexJson = registryGet(
-            "https://$OciPull.REGISTRY_HOST/v2/$OciPull.REPOSITORY/manifests/$OciPull.TAG",
+            OciPull.manifestUrl(OciPull.TAG),
             "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
             token,
         )
         val manifestDigest = OciPull.selectManifestDigest(indexJson)
             ?: throw IOException("Docker Hub index for debian:bookworm has no linux/arm64 manifest.")
         val manifestJson = registryGet(
-            "https://$OciPull.REGISTRY_HOST/v2/$OciPull.REPOSITORY/manifests/$manifestDigest",
+            OciPull.manifestUrl(manifestDigest),
             "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
             token,
         )
@@ -263,7 +274,7 @@ class LinuxBrowserSetup(
         // Probe without auth first: public images still answer 401 with the
         // token endpoint in WWW-Authenticate.
         val probe = Request.Builder()
-            .url("https://$OciPull.REGISTRY_HOST/v2/$OciPull.REPOSITORY/manifests/$OciPull.TAG")
+            .url(OciPull.manifestUrl(OciPull.TAG))
             .header("Accept", "application/vnd.oci.image.index.v1+json")
             .get().build()
         httpClient.newCall(probe).execute().use { response ->
@@ -316,7 +327,7 @@ class LinuxBrowserSetup(
         }
         val existing = if (target.isFile) target.length() else 0L
         val builder = Request.Builder()
-            .url("https://$OciPull.REGISTRY_HOST/v2/$OciPull.REPOSITORY/blobs/${layer.digest}")
+            .url(OciPull.blobUrl(layer.digest))
             .get()
         OciPull.resumeRangeHeader(existing)?.let { builder.header("Range", it) }
         httpClient.newCall(builder.build()).execute().use { response ->
