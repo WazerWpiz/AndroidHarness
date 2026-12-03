@@ -62,6 +62,20 @@ object LiveEvaluator {
     /** The longest a worker trace kept on a task may be, in characters. */
     const val MAX_TRACE_CHARS = 2_000
 
+    /** The most characters of one file's lines a single sub-call may receive. */
+    const val SUBCALL_SLICE_MAX_CHARS = 8_000
+
+    /**
+     * The most slice characters ONE sub-call prompt may carry in total
+     * (16KB, the same ceiling the `recursive-decompose` skill promises
+     * for a shell slice). A sub-call naming ten large files used to ship
+     * ten 8,000-character slices in a single nested prompt; past this
+     * budget the extra files are named with a marker instead of pasted,
+     * so a nested worker's prompt stays bounded and the child is told
+     * what was withheld rather than silently given partial files.
+     */
+    const val SUBCALL_PROMPT_MAX_CHARS = 16_000
+
     data class LiveTask(
         val id: String,
         val title: String,
@@ -453,15 +467,58 @@ object LiveEvaluator {
         }
     }
 
-    /** One slice of a task file, read from [dir] for a sub-call, capped like describeFiles. */
-    private fun readSlice(dir: File, ref: SubcallFile): String? {
+    /**
+     * One slice of a task file, read from [dir] for a sub-call, capped at
+     * [SUBCALL_SLICE_MAX_CHARS]. A cut slice says so in the text it
+     * returns: the nested worker must be able to tell a truncated slice
+     * from a whole file, otherwise it answers from partial input and the
+     * parent has no way to see why.
+     */
+    internal fun readSlice(dir: File, ref: SubcallFile): String? {
         val file = File(dir, ref.path)
         if (!file.isFile) return null
         val all = file.readLines()
         val from = (ref.startLine ?: 1).coerceIn(1, all.size + 1)
         val to = (ref.endLine ?: all.size).coerceIn(0, all.size)
         if (from > to) return ""
-        return all.subList(from - 1, to).joinToString("\n").take(8_000)
+        val text = all.subList(from - 1, to).joinToString("\n")
+        if (text.length <= SUBCALL_SLICE_MAX_CHARS) return text
+        return text.take(SUBCALL_SLICE_MAX_CHARS) +
+            "\n[slice cut at $SUBCALL_SLICE_MAX_CHARS characters: narrow the line range and ask again]"
+    }
+
+    /**
+     * Joins one sub-call's file slices into its prompt under a total
+     * [budget]. A file that does not fit is named with a marker instead
+     * of being pasted, so the prompt has a hard ceiling while the child
+     * still knows which files were withheld. [Pair.second] is the slice
+     * content, or null when the file does not exist. Returns the text and
+     * whether any slice was actually readable. Pure, so the budget is
+     * unit-tested without a model.
+     */
+    internal fun renderSubcallSlices(
+        files: List<Pair<String, String?>>,
+        budget: Int = SUBCALL_PROMPT_MAX_CHARS,
+    ): Pair<String, Boolean> {
+        var left = budget
+        var readable = false
+        val text = buildString {
+            files.forEach { (label, content) ->
+                when {
+                    content == null -> append("=== ").append(label).append(" (not found) ===\n")
+                    left <= 0 -> append("=== ").append(label)
+                        .append(" (omitted: sub-call slice budget reached) ===\n")
+                    else -> {
+                        readable = true
+                        val body = if (content.length <= left) content
+                        else content.take(left) + "\n[slice budget reached: narrow the line range]"
+                        left -= body.length
+                        append("=== ").append(label).append(" ===\n").append(body).append('\n')
+                    }
+                }
+            }
+        }
+        return text to readable
     }
 
     /** Remaining sub-calls for one task, shared across depths: the cap is per task, not per level. */
@@ -473,7 +530,8 @@ object LiveEvaluator {
      * Runs a worker's sub-call requests as nested worker calls
      * (genome's decomposition, harness's execution). Each nested call
      * gets the compressed [subcallSystem] prompt plus the instruction
-     * and its file slices — never the genome text. Nested file blocks
+     * and its file slices — never the genome text, and never more than
+     * [SUBCALL_PROMPT_MAX_CHARS] of slices ([renderSubcallSlices]). Nested file blocks
      * are applied to the same task dir; nested sub-calls recurse while
      * [depth] allows. A failed nested call never fails the task: it is
      * reported in [SubcallOutcome.notes] and the parent continues —
@@ -507,20 +565,11 @@ object LiveEvaluator {
             }
             budget.remaining--
             attempt++
-            var readable = false
-            val slices = buildString {
-                request.files.forEach { ref ->
-                    val slice = readSlice(dir, ref)
-                    if (slice == null) {
-                        append("=== ").append(ref.path).append(" (not found) ===\n")
-                    } else {
-                        readable = true
-                        append("=== ").append(ref.path)
-                        if (ref.startLine != null) append(':').append(ref.startLine).append('-').append(ref.endLine)
-                        append(" ===\n").append(slice).append('\n')
-                    }
-                }
+            val slicesByFile = request.files.map { ref ->
+                val label = if (ref.startLine != null) "${ref.path}:${ref.startLine}-${ref.endLine}" else ref.path
+                label to readSlice(dir, ref)
             }
+            val (slices, readable) = renderSubcallSlices(slicesByFile)
             if (!readable) {
                 notes.append("sub-call skipped: none of its files exist. ")
                 continue

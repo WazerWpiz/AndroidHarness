@@ -239,6 +239,47 @@ class LiveEvaluatorSubcallTest {
         assertEquals(3, delays.count { it >= 2_000L })
     }
 
+    /**
+     * P17 token budget: one sub-call may name as many files as it likes,
+     * but its prompt is capped — files past the budget are named, not
+     * pasted, so a nested call cannot ship an unbounded prompt.
+     */
+    @Test
+    fun `one sub-call never receives more than the slice budget`() {
+        val files = (1..6).map { i -> "f$i.txt" to "x".repeat(6_000) }
+        val (text, readable) = LiveEvaluator.renderSubcallSlices(files)
+        assertTrue(readable)
+        assertTrue("slice budget reached" in text)
+        // 16,000 chars of slices plus headers and markers, never 6 x 6,000.
+        assertTrue(text.length <= LiveEvaluator.SUBCALL_PROMPT_MAX_CHARS + 600)
+        // Every named file is still accounted for, so the child knows what it did not see.
+        (1..6).forEach { i -> assertTrue("f$i.txt" in text) }
+    }
+
+    @Test
+    fun `a sub-call with no readable file is skipped`() {
+        val (text, readable) = LiveEvaluator.renderSubcallSlices(listOf("gone.txt" to null))
+        assertFalse(readable)
+        assertTrue("(not found)" in text)
+        // A zero budget omits everything and reports nothing readable.
+        val (none, noneReadable) = LiveEvaluator.renderSubcallSlices(listOf("a.txt" to "body"), budget = 0)
+        assertFalse(noneReadable)
+        assertTrue("omitted" in none)
+    }
+
+    /** A cut slice must say it was cut: a nested worker that cannot tell will answer from partial input. */
+    @Test
+    fun `a slice past the per-file cap says it was cut`() {
+        val dir = File(root, "slice-cut").apply { mkdirs() }
+        File(dir, "big.txt").writeText((1..400).joinToString("\n") { "line $it padded so 400 lines exceed the cap" })
+        val slice = LiveEvaluator.readSlice(dir, LiveEvaluator.SubcallFile("big.txt", 1, 400))!!
+        assertTrue(slice.length <= LiveEvaluator.SUBCALL_SLICE_MAX_CHARS + 120)
+        assertTrue("narrow the line range" in slice)
+        // A slice that fits is returned untouched.
+        val small = LiveEvaluator.readSlice(dir, LiveEvaluator.SubcallFile("big.txt", 1, 5))!!
+        assertEquals((1..5).joinToString("\n") { "line $it padded so 400 lines exceed the cap" }, small)
+    }
+
     @Test
     fun `the new tasks pass with a correct worker and the suite is version 4`() = runBlocking {
         assertEquals(4, LiveEvaluator.SUITE_VERSION)
