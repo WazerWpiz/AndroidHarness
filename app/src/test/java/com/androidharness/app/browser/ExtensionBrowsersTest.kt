@@ -36,4 +36,17 @@ class ExtensionBrowsersTest {
             org.junit.Assert.assertTrue(browser.packages.isNotEmpty())
         }
     }
+
+    @Test fun `external open targets the preferred installed browser`() {
+        val target = externalOpenTarget(chooseBrowser(installed("firefox", "lemur"), "lemur"))
+        org.junit.Assert.assertTrue(target is ExternalOpenTarget.ExtensionBrowser)
+        assertEquals(
+            "com.lemurbrowser.exts",
+            (target as ExternalOpenTarget.ExtensionBrowser).browser.packageName,
+        )
+    }
+
+    @Test fun `external open falls back to system default when nothing is installed`() {
+        assertEquals(ExternalOpenTarget.SystemDefault, externalOpenTarget(null))
+    }
 }

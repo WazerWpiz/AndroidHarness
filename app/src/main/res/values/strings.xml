@@ -1416,6 +1416,26 @@
     <string name="gecko_browser_allow" translatable="false">Allow</string>
     <string name="gecko_browser_deny" translatable="false">Deny</string>
     <string name="gecko_browser_enable" translatable="false">Enable %1$s</string>
+    <string name="gecko_browser_error_title" translatable="false">Page could not load</string>
+    <string name="gecko_browser_retry" translatable="false">Retry</string>
+    <string name="gecko_browser_error_not_started" translatable="false">The page never started loading.</string>
+    <string name="gecko_browser_error_failed" translatable="false">The page failed to load.</string>
+    <string name="gecko_browser_error_crashed" translatable="false">The browser engine stopped.</string>
+    <string name="gecko_browser_error_unknown_host" translatable="false">Unknown host.</string>
+    <string name="gecko_browser_error_connection_refused" translatable="false">Connection refused.</string>
+    <string name="gecko_browser_error_timeout" translatable="false">Connection timed out.</string>
+    <string name="gecko_browser_error_offline" translatable="false">No connection.</string>
+    <string name="gecko_browser_error_interrupted" translatable="false">Connection interrupted.</string>
+    <string name="gecko_browser_error_redirect" translatable="false">Too many redirects.</string>
+    <string name="gecko_browser_error_bad_address" translatable="false">Bad address.</string>
+    <string name="gecko_browser_error_protocol" translatable="false">Unknown protocol.</string>
+    <string name="gecko_browser_error_secure" translatable="false">Secure connection failed.</string>
+    <string name="gecko_browser_error_port" translatable="false">Port blocked.</string>
+    <string name="gecko_browser_error_file_missing" translatable="false">File not found.</string>
+    <string name="gecko_browser_error_file_denied" translatable="false">Cannot read file.</string>
+    <string name="gecko_browser_error_https_only" translatable="false">Only secure connections allowed.</string>
+    <string name="gecko_browser_error_damaged" translatable="false">Damaged page data.</string>
+    <string name="gecko_browser_error_proxy" translatable="false">Proxy connection failed.</string>
 
     <!--
         The browser chooser shared by the composer button and the preview

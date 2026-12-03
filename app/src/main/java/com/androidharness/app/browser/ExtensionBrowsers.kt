@@ -102,3 +102,21 @@ internal fun chooseBrowser(
     preferredId: String?,
 ): InstalledExtensionBrowser? =
     installed.firstOrNull { it.browser.id == preferredId } ?: installed.firstOrNull()
+
+/**
+ * Where browser_open_external sends a URL.
+ *
+ * An extension-capable browser wins whenever one is installed: that is the
+ * point of the hand-off, and the system default on most phones is Chrome,
+ * which runs no extensions. The system default is only correct when the user
+ * picked it (the chooser's own row) or when nothing else is installed.
+ */
+internal sealed interface ExternalOpenTarget {
+    data class ExtensionBrowser(val browser: InstalledExtensionBrowser) : ExternalOpenTarget
+    data object SystemDefault : ExternalOpenTarget
+}
+
+/** Pure decision behind [ExtensionBrowsers.preferred] for the agent's open. */
+internal fun externalOpenTarget(preferred: InstalledExtensionBrowser?): ExternalOpenTarget =
+    if (preferred != null) ExternalOpenTarget.ExtensionBrowser(preferred)
+    else ExternalOpenTarget.SystemDefault

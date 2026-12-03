@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,11 +28,13 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -39,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,9 +64,13 @@ import com.androidharness.app.browser.gecko.ExtensionInstallPrompt
 import com.androidharness.app.browser.gecko.GeckoExtensions
 import com.androidharness.app.browser.gecko.GeckoRuntimeHolder
 import com.androidharness.app.browser.gecko.geckoAddressUrl
+import com.androidharness.app.browser.gecko.loadErrorMessageRes
+import kotlinx.coroutines.delay
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebRequestError
 
 /**
  * Address bar, history and reload on top of one GeckoView session, plus the
@@ -79,6 +88,10 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var loadProgress by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<GeckoLoadError?>(null) }
+    var pendingLoad by remember { mutableStateOf(false) }
+    var sessionGeneration by remember { mutableIntStateOf(0) }
     var showExtensions by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var linkDialogOpen by remember { mutableStateOf(false) }
@@ -87,7 +100,13 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
     var extensionsLoaded by remember { mutableStateOf(false) }
     var pendingExtensionCount by remember { mutableIntStateOf(0) }
 
-    val session = remember {
+    // Open the session here, not in the effect below: the GeckoView factory
+    // below receives the session during composition, and a session attached
+    // while still closed never shows content — the view acquires a display
+    // from the closed session, open() never re-attaches a live one, and the
+    // load then dies with no visible trace. open() throws when called twice,
+    // so it runs exactly once per session instance, in this remember.
+    val session = remember(runtime, sessionGeneration) {
         GeckoSession().apply {
             navigationDelegate = object : GeckoSession.NavigationDelegate {
                 override fun onLocationChange(
@@ -107,30 +126,96 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
                 override fun onCanGoForward(geckoSession: GeckoSession, value: Boolean) {
                     canGoForward = value
                 }
+
+                override fun onLoadError(
+                    geckoSession: GeckoSession,
+                    uri: String?,
+                    error: WebRequestError,
+                ): GeckoResult<String>? {
+                    // Null keeps Gecko's own error page under the panel below.
+                    loadError = GeckoLoadError(uri ?: address, loadErrorMessageRes(error), crashed = false)
+                    loading = false
+                    pendingLoad = false
+                    return null
+                }
             }
             progressDelegate = object : GeckoSession.ProgressDelegate {
                 override fun onPageStart(geckoSession: GeckoSession, url: String) {
                     loading = true
+                    loadProgress = 0
+                    loadError = null
+                    pendingLoad = false
                 }
 
                 override fun onPageStop(geckoSession: GeckoSession, success: Boolean) {
                     loading = false
+                    pendingLoad = false
+                    if (!success && loadError == null) {
+                        loadError = GeckoLoadError(address, R.string.gecko_browser_error_failed, crashed = false)
+                    }
                 }
+
+                override fun onProgressChange(geckoSession: GeckoSession, progress: Int) {
+                    loadProgress = progress.coerceIn(0, 100)
+                }
+            }
+            contentDelegate = object : GeckoSession.ContentDelegate {
+                override fun onCrash(geckoSession: GeckoSession) {
+                    loadError = GeckoLoadError(address, R.string.gecko_browser_error_crashed, crashed = true)
+                    loading = false
+                    pendingLoad = false
+                }
+
+                override fun onKill(geckoSession: GeckoSession) {
+                    loadError = GeckoLoadError(address, R.string.gecko_browser_error_crashed, crashed = true)
+                    loading = false
+                    pendingLoad = false
+                }
+            }
+        }.also { it.open(runtime) }
+    }
+
+    val requestLoad: (String) -> Unit = { raw ->
+        val url = geckoAddressUrl(raw)
+        address = url
+        loadError = null
+        pendingLoad = true
+        session.loadUri(url)
+    }
+
+    val retryLoad: () -> Unit = {
+        if (loadError?.crashed == true) {
+            // A crashed session cannot load again: build a fresh one, and the
+            // effect below reloads the current address into it.
+            sessionGeneration += 1
+        } else {
+            requestLoad(address)
+        }
+    }
+
+    DisposableEffect(session) {
+        // The current address, not initialUrl: after a crash retry rebuilds
+        // the session, the user gets the page they were on back, not the
+        // first one. On first run address is initialUrl.
+        requestLoad(address)
+        onDispose { runCatching { session.close() } }
+    }
+
+    // A load that never starts must not sit as a blank page forever: no
+    // onPageStart, no error and no stop within ten seconds means the engine
+    // never got going, so say so and offer a retry.
+    LaunchedEffect(pendingLoad) {
+        if (pendingLoad) {
+            delay(10_000)
+            if (pendingLoad) {
+                loadError = GeckoLoadError(address, R.string.gecko_browser_error_not_started, crashed = false)
+                loading = false
+                pendingLoad = false
             }
         }
     }
 
-    DisposableEffect(session, runtime) {
-        session.open(runtime)
-        session.loadUri(geckoAddressUrl(initialUrl))
-        onDispose { session.close() }
-    }
-
-    val goToAddress: () -> Unit = {
-        val url = geckoAddressUrl(address)
-        address = url
-        session.loadUri(url)
-    }
+    val goToAddress: () -> Unit = { requestLoad(address) }
 
     val refreshExtensions: () -> Unit = {
         GeckoExtensions.list(context).accept(
@@ -264,6 +349,12 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
                 }
             }
             HorizontalDivider()
+            if (loading) {
+                LinearProgressIndicator(
+                    progress = { loadProgress / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             message?.let { text ->
                 Surface(color = MaterialTheme.colorScheme.errorContainer) {
                     Text(
@@ -274,10 +365,15 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
                     )
                 }
             }
-            AndroidView(
-                factory = { viewContext -> GeckoView(viewContext).apply { setSession(session) } },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                AndroidView(
+                    factory = { viewContext -> GeckoView(viewContext).apply { setSession(session) } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                loadError?.let { error ->
+                    LoadErrorPanel(error = error, onRetry = retryLoad)
+                }
+            }
         }
     }
 
@@ -318,6 +414,54 @@ internal fun GeckoBrowserScreen(initialUrl: String, onClose: () -> Unit) {
                 }
             },
         )
+    }
+}
+
+/**
+ * A load that ended visibly instead of as a blank page.
+ *
+ * [crashed] means the engine itself stopped, so a retry must build a fresh
+ * session instead of loading again into the dead one.
+ */
+private data class GeckoLoadError(val url: String, val messageRes: Int, val crashed: Boolean)
+
+/**
+ * Full-area error in place of the page: the failed address, the reason, and a
+ * retry. It covers the view so Gecko's own error page never peeks through.
+ */
+@Composable
+private fun LoadErrorPanel(error: GeckoLoadError, onRetry: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                stringResource(R.string.gecko_browser_error_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                error.url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(error.messageRes),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onRetry) {
+                Text(stringResource(R.string.gecko_browser_retry))
+            }
+        }
     }
 }
 
