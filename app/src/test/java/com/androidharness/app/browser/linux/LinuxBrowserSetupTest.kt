@@ -92,6 +92,22 @@ class LinuxBrowserSetupTest {
         )
     }
 
+    @Test fun `blob request carries the bearer token and resume range`() {
+        val request = buildBlobRequest("sha256:bbbb", 100, "tok123")
+        assertEquals(
+            "https://registry-1.docker.io/v2/library/debian/blobs/sha256:bbbb",
+            request.url.toString(),
+        )
+        assertEquals("Bearer tok123", request.header("Authorization"))
+        assertEquals("bytes=100-", request.header("Range"))
+    }
+
+    @Test fun `blob request without a token has no authorization header`() {
+        val request = buildBlobRequest("sha256:bbbb", 0, null)
+        assertNull(request.header("Authorization"))
+        assertNull(request.header("Range"))
+    }
+
     @Test fun `setup state json round-trips`() {
         val state = LinuxBrowserSetupState(
             prootInstalled = true,

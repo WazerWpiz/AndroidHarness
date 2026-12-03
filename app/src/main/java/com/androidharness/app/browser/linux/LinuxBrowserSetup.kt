@@ -260,7 +260,7 @@ class LinuxBrowserSetup(
             val hex = OciPull.digestHex(layer.digest)
                 ?: throw IOException("Unexpected layer digest: ${layer.digest}")
             val target = File(cacheDir, "$hex.tar.gz")
-            downloadBlob(layer, target) { done, _ ->
+            downloadBlob(layer, target, token) { done, _ ->
                 onProgress(LinuxBrowserSetupProgress("rootfs", downloaded + done, total))
             }
             downloaded += target.length()
@@ -317,6 +317,7 @@ class LinuxBrowserSetup(
     private fun downloadBlob(
         layer: OciLayer,
         target: File,
+        token: String?,
         onProgress: (downloaded: Long, total: Long?) -> Unit,
     ) {
         val hex = OciPull.digestHex(layer.digest)
@@ -326,11 +327,7 @@ class LinuxBrowserSetup(
             return
         }
         val existing = if (target.isFile) target.length() else 0L
-        val builder = Request.Builder()
-            .url(OciPull.blobUrl(layer.digest))
-            .get()
-        OciPull.resumeRangeHeader(existing)?.let { builder.header("Range", it) }
-        httpClient.newCall(builder.build()).execute().use { response ->
+        httpClient.newCall(buildBlobRequest(layer.digest, existing, token)).execute().use { response ->
             if (response.code != 200 && response.code != 206) {
                 throw IOException("Docker Hub blob download failed (HTTP ${response.code}).")
             }
@@ -499,4 +496,16 @@ class LinuxBrowserSetup(
         if (!rootfsDir.isDirectory) throw IOException("Debian rootfs is not installed yet. Run setup first.")
         return ProotRunner(linuxEnv, prootBin, rootfsDir)
     }
+}
+
+/**
+ * Builds the blob download request. The Bearer token is required: Docker
+ * Hub answers 401 to an anonymous blob GET even when the same token already
+ * unlocked the manifests. Kept top-level so a unit test can pin the headers.
+ */
+internal fun buildBlobRequest(digest: String, existing: Long, token: String?): Request {
+    val builder = Request.Builder().url(OciPull.blobUrl(digest)).get()
+    if (token != null) builder.header("Authorization", "Bearer $token")
+    OciPull.resumeRangeHeader(existing)?.let { builder.header("Range", it) }
+    return builder.build()
 }
