@@ -1389,7 +1389,7 @@
         is all the localization parity tests need once translations exist.
     -->
     <string name="gecko_browser_settings_title" translatable="false">In-app extension browser</string>
-    <string name="gecko_browser_settings_desc" translatable="false">Opens pages in a browser bundled with Harness that runs Firefox extensions. The preview and the agent's browser stay on the in-app WebView.</string>
+    <string name="gecko_browser_settings_desc" translatable="false">Opens pages in a browser bundled with Harness that runs Firefox extensions. The preview and the agent\'s browser stay on the in-app WebView.</string>
     <string name="gecko_browser_open" translatable="false">Open extension browser</string>
     <string name="gecko_browser_open_page" translatable="false">Open in in-app extension browser</string>
     <string name="gecko_browser_address" translatable="false">Address</string>
