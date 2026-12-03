@@ -357,10 +357,17 @@ class AppContainer(val appContext: Context) {
         },
     )
     val browser = com.androidharness.app.browser.BrowserController(appContext, images)
+    // Headless Linux browser (Fase 1): Debian + Firefox ESR under proot,
+    // driven over Marionette. No X server, no GPL code; the proot binary
+    // and the rootfs are downloaded at setup time, never bundled.
+    val linuxBrowserHost = com.androidharness.app.browser.linux.LinuxBrowserHost.at(
+        appContext, linuxEnv, fetchClient, images,
+    )
     val registry = ToolRegistry.default(
         fetchClient, todoStore, backgroundProcesses, linuxEnv, shizuku, shellRouter, skills, codeGraph,
         imageStore = images,
         browserController = browser,
+        linuxBrowser = linuxBrowserHost,
         searchApi = { searchApiConfig },
         searchApiRefresh = ::resolveSearchApiConfig,
         searchSetup = { searchSetup },

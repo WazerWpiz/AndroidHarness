@@ -89,6 +89,7 @@ class ToolRegistry(private val tools: List<Tool>) {
             codeGraph: com.androidharness.app.data.env.CodeGraphManager,
             imageStore: com.androidharness.app.data.ImageStore? = null,
             browserController: com.androidharness.app.browser.BrowserController? = null,
+            linuxBrowser: com.androidharness.app.browser.linux.LinuxBrowserHost? = null,
             searchApi: () -> com.androidharness.app.tools.SearchApiConfig? = { null },
             artifactLoader: ArtifactLoader? = null,
             toolOutputLoader: ToolOutputLoader? = null,
@@ -197,6 +198,9 @@ class ToolRegistry(private val tools: List<Tool>) {
             }
             if (imageStore != null) {
                 baseTools.add(ReadImageTool(imageStore))
+            }
+            if (linuxBrowser != null) {
+                baseTools.addAll(linuxBrowser.tools())
             }
             if (browserController != null) {
                 baseTools.addAll(

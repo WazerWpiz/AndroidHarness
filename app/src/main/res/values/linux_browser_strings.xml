@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Headless Linux browser: Debian bookworm + Firefox ESR under proot,
+    driven by the agent over Marionette. No X server, no display.
+-->
+<resources>
+    <string name="linux_browser_title" translatable="false">Linux browser (headless)</string>
+    <string name="linux_browser_desc" translatable="false">Debian Firefox ESR running headless inside the app, driven by the agent. Test browser only: its sandbox is off, so never use it for banking or important logins.</string>
+    <string name="linux_browser_setup_button" translatable="false">Run setup</string>
+    <string name="linux_browser_setup_running" translatable="false">Setting up…</string>
+    <string name="linux_browser_setup_wifi" translatable="false">Setup downloads about 200–250 MB. Use Wi-Fi.</string>
+    <string name="linux_browser_stop_button" translatable="false">Stop browser</string>
+</resources>
