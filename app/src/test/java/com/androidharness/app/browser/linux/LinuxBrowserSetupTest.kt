@@ -1,9 +1,15 @@
 package com.androidharness.app.browser.linux
 
+import java.io.File
+import java.nio.file.Files
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.zip.GZIPOutputStream
 
 class LinuxBrowserSetupTest {
     @Test fun `bearer challenge parses realm service scope`() {
@@ -79,7 +85,7 @@ class LinuxBrowserSetupTest {
 
     @Test fun `manifest and blob urls use the real registry host`() {
         assertEquals(
-            "https://registry-1.docker.io/v2/library/debian/manifests/bookworm",
+            "https://registry-1.docker.io/v2/library/debian/manifests/trixie",
             OciPull.manifestUrl(OciPull.TAG),
         )
         assertEquals(
@@ -108,11 +114,47 @@ class LinuxBrowserSetupTest {
         assertNull(request.header("Range"))
     }
 
-    @Test fun `extraction always uses busybox tar`() {
-        assertEquals(
-            listOf("/prefix/bin/busybox", "tar", "-xzf", "/cache/abc.tar.gz", "-C", "/staging"),
-            extractCommand("/prefix/bin/busybox", "/cache/abc.tar.gz", "/staging"),
-        )
+    @Test fun `pure-java extractor keeps files modes symlinks and skips devices and escapes`() {
+        val parent = Files.createTempDirectory("extract-test").toFile()
+        val archive = File(parent, "layer.tar.gz")
+        val dest = File(parent, "rootfs").apply { mkdirs() }
+        try {
+            GZIPOutputStream(archive.outputStream().buffered()).use { gz ->
+                TarArchiveOutputStream(gz).use { tar ->
+                    tar.putArchiveEntry(TarArchiveEntry("usr/bin/tool").apply { mode = 0x1ED; size = 4 })
+                    tar.write("tool".toByteArray())
+                    tar.closeArchiveEntry()
+                    tar.putArchiveEntry(TarArchiveEntry("etc/note.txt").apply { mode = 0x1A4; size = 5 })
+                    tar.write("hello".toByteArray())
+                    tar.closeArchiveEntry()
+                    tar.putArchiveEntry(TarArchiveEntry("var/lib/"))
+                    tar.closeArchiveEntry()
+                    tar.putArchiveEntry(
+                        TarArchiveEntry("usr/bin/alias", TarArchiveEntry.LF_SYMLINK).apply { linkName = "tool" },
+                    )
+                    tar.closeArchiveEntry()
+                    tar.putArchiveEntry(
+                        TarArchiveEntry("dev/null", TarArchiveEntry.LF_CHR).apply { devMajor = 1; devMinor = 3 },
+                    )
+                    tar.closeArchiveEntry()
+                    tar.putArchiveEntry(TarArchiveEntry("../escape.txt").apply { mode = 0x1A4; size = 1 })
+                    tar.write("x".toByteArray())
+                    tar.closeArchiveEntry()
+                }
+            }
+            val result = extractTarGz(archive, dest)
+            assertEquals(TarExtractResult(files = 2, directories = 1, symlinks = 1, skipped = 2), result)
+            assertEquals("tool", File(dest, "usr/bin/tool").readText())
+            assertTrue(File(dest, "usr/bin/tool").canExecute())
+            assertEquals("hello", File(dest, "etc/note.txt").readText())
+            assertFalse(File(dest, "etc/note.txt").canExecute())
+            assertTrue(File(dest, "var/lib").isDirectory)
+            assertEquals("tool", Files.readSymbolicLink(File(dest, "usr/bin/alias").toPath()).toString())
+            assertFalse(File(dest, "dev/null").exists())
+            assertFalse(File(parent, "escape.txt").exists())
+        } finally {
+            parent.deleteRecursively()
+        }
     }
 
     @Test fun `setup state json round-trips`() {
@@ -120,8 +162,8 @@ class LinuxBrowserSetupTest {
             prootInstalled = true,
             rootfsExtracted = true,
             rootfsDigest = "sha256:bbbb",
-            firefoxInstalled = true,
-            firefoxVersion = "Mozilla Firefox 140.12.0esr",
+            lightpandaInstalled = true,
+            lightpandaVersion = "lightpanda 0.1.0-nightly",
             updatedAtMillis = 1_700_000_000_000,
         )
         val restored = LinuxBrowserSetupStateJson.deserialize(LinuxBrowserSetupStateJson.serialize(state))

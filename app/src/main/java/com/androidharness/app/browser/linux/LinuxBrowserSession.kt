@@ -3,113 +3,94 @@ package com.androidharness.app.browser.linux
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Lifecycle of one headless Firefox inside the Debian rootfs: start the
- * proot guest process, wait until its Marionette server answers on
- * 127.0.0.1:2828, open a session — and stop it again.
+ * Runs the headless Lightpanda browser inside the Debian rootfs. There is
+ * no long-lived browser process and no CDP port in this phase: every agent
+ * action is a one-shot `lightpanda fetch` run through proot (see
+ * [ProotRunner.runGuest]).
  *
- * The browser is deliberately headless: no X server, no display. The agent
- * drives it through [MarionetteClient]; what the user sees is screenshots
- * (see LinuxBrowserScreenshotTool). Firefox runs with its content sandbox
- * off (see [ProotDriver.firefoxEnv]) because the sandbox cannot work under
- * proot — this is a TEST browser, never a daily driver.
- *
- * proot does not create a network namespace (only ptrace path translation),
- * so the guest's 127.0.0.1 IS the host's 127.0.0.1 and the app connects
- * straight to the Marionette port.
+ * Lightpanda has no extensions, no real screenshots (the PNG dump is a
+ * text rendering, not a pixel screenshot) and no CDP here — the tools only
+ * fetch pages. This is a TEST browser, never a daily driver.
  */
 class LinuxBrowserSession(
     private val setup: LinuxBrowserSetup,
 ) {
-    private var process: Process? = null
-    private var client: MarionetteClient? = null
-    private val lock = Any()
-
-    val isRunning: Boolean get() = synchronized(lock) { process?.isAlive == true }
-
     /**
-     * Starts Firefox (if not already running) and returns a connected,
-     * session-opened [MarionetteClient]. Throws IOException when setup is
-     * incomplete or the Marionette server never answers.
+     * Fetches [url] as [format] ("markdown" or "html") and returns the
+     * output text. Throws IOException when setup is incomplete or the
+     * fetch fails.
      */
-    suspend fun ensureRunning(): MarionetteClient = withContext(Dispatchers.IO) {
-        synchronized(lock) {
-            val existing = client
-            if (existing != null && process?.isAlive == true && existing.isConnected) return@withContext existing
-        }
+    suspend fun fetch(url: String, format: String): String = withContext(Dispatchers.IO) {
+        require(format in setOf("markdown", "html")) { "Unknown dump format: $format" }
         if (!setup.isReady()) {
             throw IOException(
-                "Linux browser is not set up yet. Open Settings → Browser → Linux browser and run setup first.",
+                "Linux browser is not set up yet. Open Settings → Browser → Lightpanda and run setup first.",
             )
         }
-        val runner = setup.prootRunner()
-        val profileGuestPath = "/root/firefox-profile"
-        val firefoxArgv = listOf(
-            "/usr/bin/firefox-esr",
-            "--marionette",
-            "--headless",
-            "--no-remote",
-            "--profile", profileGuestPath,
-            "about:blank",
+        val result = setup.prootRunner().runGuest(
+            lightpandaFetchArgv(format, url),
+            env = ProotDriver.guestEnv,
+            timeoutMs = 180_000,
+            outputCapChars = 64_000,
         )
-        val proc = runner.startGuest(firefoxArgv, env = ProotDriver.firefoxEnv)
-        synchronized(lock) { process = proc }
-        try {
-            val connected = waitForMarionette()
-            synchronized(lock) { client = connected }
-            connected.newSession()
-            connected
-        } catch (e: Exception) {
-            stop()
-            throw IOException("Headless Firefox started but Marionette never answered on 127.0.0.1:2828: ${e.message}", e)
+        if (!result.ok) {
+            throw IOException("Lightpanda fetch failed (exit ${result.exitCode}): ${result.stderr.takeLast(400)}")
         }
+        result.stdout
     }
 
-    private suspend fun waitForMarionette(): MarionetteClient {
-        val deadline = System.currentTimeMillis() + MARIONETTE_WAIT_MS
-        var lastError: Exception? = null
-        while (System.currentTimeMillis() < deadline) {
-            if (!isRunning) throw IOException("Firefox process exited before Marionette started.")
-            val attempt = MarionetteClient(port = MarionetteClient.DEFAULT_PORT)
-            try {
-                attempt.connect()
-                return attempt
-            } catch (e: Exception) {
-                lastError = e
-                runCatching { attempt.close() }
-            }
-            delay(2_000)
+    /**
+     * Dumps [url] as a text-render PNG (NOT a pixel screenshot) and returns
+     * the PNG bytes. The guest writes the file; the host reads it back, so
+     * no binary data crosses a text stream.
+     */
+    suspend fun dumpPng(url: String): ByteArray = withContext(Dispatchers.IO) {
+        if (!setup.isReady()) {
+            throw IOException(
+                "Linux browser is not set up yet. Open Settings → Browser → Lightpanda and run setup first.",
+            )
         }
-        throw IOException("Marionette did not answer within ${MARIONETTE_WAIT_MS / 1000}s: ${lastError?.message}")
+        val pngFile = File(setup.rootfsDir, "root/lightpanda-page.png")
+        runCatching { pngFile.delete() }
+        val result = setup.prootRunner().runGuest(
+            lightpandaDumpPngArgv(url, "/root/lightpanda-page.png"),
+            env = ProotDriver.guestEnv,
+            timeoutMs = 180_000,
+        )
+        if (!result.ok) {
+            throw IOException("Lightpanda PNG dump failed (exit ${result.exitCode}): ${result.stderr.takeLast(400)}")
+        }
+        if (!pngFile.isFile || pngFile.length() == 0L) {
+            throw IOException("Lightpanda produced no PNG for $url.")
+        }
+        pngFile.readBytes()
     }
 
-    /** Current client, if the session is running. Does not start anything. */
-    fun currentClient(): MarionetteClient? = synchronized(lock) { client?.takeIf { process?.isAlive == true } }
+    /**
+     * No long-lived process exists in this phase, so there is nothing
+     * running to report or stop. Kept so the host and Settings card do not
+     * need a special case.
+     */
+    val isRunning: Boolean get() = false
 
-    /** Stops Firefox: closes the Marionette session, then kills proot. */
     fun stop() {
-        val proc: Process?
-        val cli: MarionetteClient?
-        synchronized(lock) {
-            proc = process
-            cli = client
-            process = null
-            client = null
-        }
-        runCatching { cli?.deleteSession() }
-        runCatching { cli?.close() }
-        if (proc != null) {
-            runCatching { proc.destroy() }
-            val exited = runCatching { proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)
-            if (!exited) runCatching { proc.destroyForcibly() }
-        }
-    }
-
-    companion object {
-        /** Firefox under proot is slow to start; 90s is the honest budget. */
-        const val MARIONETTE_WAIT_MS = 90_000L
+        // No-op: each fetch is a one-shot proot run, nothing stays alive.
     }
 }
+
+/** argv for `lightpanda fetch --dump <format> <url>` inside the guest. */
+internal fun lightpandaFetchArgv(format: String, url: String): List<String> =
+    listOf("/root/lightpanda", "fetch", "--dump", format, url)
+
+/**
+ * argv for a PNG dump: the guest shell redirects the PNG bytes to
+ * [guestPngPath] so the host can read the file back.
+ */
+internal fun lightpandaDumpPngArgv(url: String, guestPngPath: String): List<String> =
+    listOf(
+        "/bin/sh", "-c",
+        "/root/lightpanda fetch --dump png ${ProotDriver.shellQuote(url)} > ${ProotDriver.shellQuote(guestPngPath)}",
+    )

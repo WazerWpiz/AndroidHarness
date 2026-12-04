@@ -22,10 +22,10 @@ import com.androidharness.app.R
 import kotlinx.coroutines.launch
 
 /**
- * Minimal trigger for the headless Linux browser (Fase 1): status line,
- * setup progress, and one button to start setup. No fancy setup screen —
- * that is Fase 4. The heavy work (proot + Debian rootfs + firefox-esr)
- * happens in [com.androidharness.app.browser.linux.LinuxBrowserHost].
+ * Minimal trigger for the headless Lightpanda browser: status line,
+ * setup progress, and one button to start setup. The heavy work (proot +
+ * Debian rootfs + Lightpanda binary) happens in
+ * [com.androidharness.app.browser.linux.LinuxBrowserHost].
  */
 @Composable
 internal fun LinuxBrowserSection() {
@@ -35,7 +35,7 @@ internal fun LinuxBrowserSection() {
     val scope = rememberCoroutineScope()
     val settingUp = status.phase == "setup" ||
         status.phase == "proot" || status.phase == "rootfs" ||
-        status.phase == "firefox" || status.phase == "verify"
+        status.phase == "lightpanda" || status.phase == "verify"
 
     SettingsPanel(Modifier.fillMaxWidth()) {
         Column(

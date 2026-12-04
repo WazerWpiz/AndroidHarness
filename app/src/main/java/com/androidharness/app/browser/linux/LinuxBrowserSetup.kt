@@ -10,9 +10,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 
 /**
  * One setup progress event: which phase, how many bytes downloaded (when a
@@ -31,11 +36,11 @@ data class LinuxBrowserSetupState(
     val prootInstalled: Boolean = false,
     val rootfsExtracted: Boolean = false,
     val rootfsDigest: String? = null,
-    val firefoxInstalled: Boolean = false,
-    val firefoxVersion: String? = null,
+    val lightpandaInstalled: Boolean = false,
+    val lightpandaVersion: String? = null,
     val updatedAtMillis: Long = 0,
 ) {
-    val isReady: Boolean get() = prootInstalled && rootfsExtracted && firefoxInstalled
+    val isReady: Boolean get() = prootInstalled && rootfsExtracted && lightpandaInstalled
 }
 
 /** JSON (de)serialisation for [LinuxBrowserSetupState]; pure, unit-tested. */
@@ -44,8 +49,8 @@ internal object LinuxBrowserSetupStateJson {
         put("prootInstalled", state.prootInstalled)
         put("rootfsExtracted", state.rootfsExtracted)
         state.rootfsDigest?.let { put("rootfsDigest", it) }
-        put("firefoxInstalled", state.firefoxInstalled)
-        state.firefoxVersion?.let { put("firefoxVersion", it) }
+        put("lightpandaInstalled", state.lightpandaInstalled)
+        state.lightpandaVersion?.let { put("lightpandaVersion", it) }
         put("updatedAtMillis", state.updatedAtMillis)
     }.toString()
 
@@ -56,8 +61,8 @@ internal object LinuxBrowserSetupStateJson {
             prootInstalled = obj["prootInstalled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
             rootfsExtracted = obj["rootfsExtracted"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
             rootfsDigest = obj["rootfsDigest"]?.jsonPrimitive?.content,
-            firefoxInstalled = obj["firefoxInstalled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
-            firefoxVersion = obj["firefoxVersion"]?.jsonPrimitive?.content,
+            lightpandaInstalled = obj["lightpandaInstalled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
+            lightpandaVersion = obj["lightpandaVersion"]?.jsonPrimitive?.content,
             updatedAtMillis = obj["updatedAtMillis"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0,
         )
     }
@@ -70,7 +75,7 @@ data class OciLayer(val digest: String, val size: Long)
 internal object OciPull {
     const val REGISTRY_HOST = "registry-1.docker.io"
     const val REPOSITORY = "library/debian"
-    const val TAG = "bookworm"
+    const val TAG = "trixie"
     const val ARCHITECTURE = "arm64"
 
     private val challengeRegex =
@@ -138,10 +143,14 @@ internal object OciPull {
 /**
  * First-run setup for the headless Linux browser: proot binary (from the
  * Termux package repo, installed into the app's Linux prefix at setup time —
- * never bundled in the APK), a Debian bookworm arm64 rootfs (OCI image
- * `debian:bookworm` pulled from Docker Hub, exactly the source current
+ * never bundled in the APK), a Debian trixie arm64 rootfs (OCI image
+ * `debian:trixie` pulled from Docker Hub, exactly the source current
  * proot-distro uses — its old GitHub-release tarballs are gone since v5),
- * and firefox-esr installed inside it with apt.
+ * and a Lightpanda nightly binary downloaded into the guest (trixie ships
+ * glibc 2.41, which the arm64 Lightpanda binary needs; bookworm's 2.36 is
+ * too old). The binary is a separate program downloaded at setup, never
+ * bundled — Lightpanda is AGPL-3.0 and its code must not be embedded in
+ * this MIT fork.
  *
  * Idempotent: every step is skipped when its durable state says it already
  * succeeded, so an interrupted setup resumes instead of restarting. Runs on
@@ -156,11 +165,7 @@ class LinuxBrowserSetup(
     val rootfsDir: File = File(rootDir, "debian")
     private val stagingDir: File = File(rootDir, "debian-staging")
     private val cacheDir: File = File(rootDir, "cache").apply { mkdirs() }
-    private val extensionsDir: File = File(rootDir, "extensions").apply { mkdirs() }
     private val stateFile: File = File(rootDir, "setup.json")
-
-    /** Guest path of the shared extensions dir inside the rootfs. */
-    val guestExtensionsDir: String = "/root/linux-browser-extensions"
 
     val prootBin: File get() = File(linuxEnv.prefix, "bin/proot")
 
@@ -179,15 +184,15 @@ class LinuxBrowserSetup(
         return state.isReady &&
             rootfsDir.isDirectory &&
             File(rootfsDir, "etc/debian_version").isFile &&
-            File(rootfsDir, "usr/bin/firefox-esr").isFile
+            File(rootfsDir, "root/lightpanda").isFile
     }
 
     fun statusText(): String {
         val state = loadState()
         return when {
-            isReady() -> "Ready — Debian bookworm + Firefox ESR ${state.firefoxVersion.orEmpty()}".trim()
-            state.firefoxInstalled -> "Firefox installed, verifying"
-            state.rootfsExtracted -> "Debian rootfs ready, Firefox not installed yet"
+            isReady() -> "Ready — Debian trixie + Lightpanda ${state.lightpandaVersion.orEmpty()}".trim()
+            state.lightpandaInstalled -> "Lightpanda installed, verifying"
+            state.rootfsExtracted -> "Debian rootfs ready, Lightpanda not installed yet"
             state.prootInstalled -> "proot ready, Debian rootfs not downloaded yet"
             else -> "Not installed — setup downloads about 200–250 MB (use Wi-Fi)"
         }
@@ -203,8 +208,8 @@ class LinuxBrowserSetup(
             val layers = downloadRootfs(onProgress)
             extractRootfs(layers, onProgress)
         }
-        if (!loadState().firefoxInstalled || !File(rootfsDir, "usr/bin/firefox-esr").isFile) {
-            installFirefox(onProgress)
+        if (!loadState().lightpandaInstalled || !File(rootfsDir, "root/lightpanda").isFile) {
+            installLightpanda(onProgress)
         }
         verify(onProgress)
         onProgress(LinuxBrowserSetupProgress("Ready", log = "Linux browser is ready."))
@@ -232,7 +237,7 @@ class LinuxBrowserSetup(
     }
 
     /**
-     * Pulls `debian:bookworm` (linux/arm64) from Docker Hub and returns the
+     * Pulls `debian:trixie` (linux/arm64) from Docker Hub and returns the
      * downloaded layer files. Each blob is verified against its manifest
      * digest (SHA-256) before it is trusted.
      */
@@ -244,14 +249,14 @@ class LinuxBrowserSetup(
             token,
         )
         val manifestDigest = OciPull.selectManifestDigest(indexJson)
-            ?: throw IOException("Docker Hub index for debian:bookworm has no linux/arm64 manifest.")
+            ?: throw IOException("Docker Hub index for debian:trixie has no linux/arm64 manifest.")
         val manifestJson = registryGet(
             OciPull.manifestUrl(manifestDigest),
             "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
             token,
         )
         val layers = OciPull.parseLayers(manifestJson)
-        if (layers.isEmpty()) throw IOException("Docker Hub manifest for debian:bookworm lists no layers.")
+        if (layers.isEmpty()) throw IOException("Docker Hub manifest for debian:trixie lists no layers.")
         saveState(loadState().copy(rootfsDigest = manifestDigest))
         val total = layers.sumOf { it.size }
         var downloaded = 0L
@@ -382,10 +387,12 @@ class LinuxBrowserSetup(
     }
 
     /**
-     * Extracts the layers into a staging dir, rewrites absolute symlinks to
-     * relative ones (what proot --link2symlink does at creation), drops OCI
-     * whiteout markers, then renames the staging dir into place. The old
-     * rootfs, if any, is removed first.
+     * Extracts the layers into a staging dir with plain Java (no binary is
+     * executed: direct exec of prefix binaries is denied on targetSdk 29+
+     * (W^X)), rewrites absolute symlinks to relative ones (what proot
+     * --link2symlink does at creation), drops OCI whiteout markers, then
+     * renames the staging dir into place. The old rootfs, if any, is
+     * removed first.
      */
     suspend fun extractRootfs(
         layers: List<File>,
@@ -393,33 +400,10 @@ class LinuxBrowserSetup(
     ) {
         if (stagingDir.exists()) stagingDir.deleteRecursively()
         stagingDir.mkdirs()
-        val busybox = File(linuxEnv.prefix, "bin/busybox")
         for ((index, layer) in layers.withIndex()) {
             onProgress(LinuxBrowserSetupProgress("rootfs", log = "Extracting layer ${index + 1}/${layers.size}…"))
-            val extract = extractCommand(busybox.absolutePath, layer.absolutePath, stagingDir.absolutePath)
-            val process = ProcessBuilder(extract)
-                .redirectErrorStream(true)
-                .start()
-            // Drain stdout while waiting: a full pipe would stall tar.
-            val drained = StringBuilder()
-            val drainThread = Thread {
-                runCatching {
-                    process.inputStream.bufferedReader().forEachLine { line ->
-                        synchronized(drained) {
-                            if (drained.length < 2_000) drained.appendLine(line.take(2_000 - drained.length))
-                        }
-                    }
-                }
-            }.apply { isDaemon = true; start() }
-            val finished = process.waitFor(10, java.util.concurrent.TimeUnit.MINUTES)
-            if (!finished) {
-                runCatching { process.destroyForcibly() }
-                throw IOException("Extracting the Debian rootfs timed out.")
-            }
-            drainThread.join(5_000)
-            if (process.exitValue() != 0) {
-                throw IOException("Extracting the Debian rootfs failed (exit ${process.exitValue()}): ${drained.toString().takeLast(500)}")
-            }
+            val result = extractTarGz(layer, stagingDir)
+            onProgress(LinuxBrowserSetupProgress("rootfs", log = "Layer ${index + 1}/${layers.size} extracted: ${result.files} files, ${result.symlinks} symlinks, ${result.skipped} skipped."))
         }
         val fixed = ProotDriver.fixupSymlinks(stagingDir)
         val whiteouts = ProotDriver.removeWhiteouts(stagingDir)
@@ -434,39 +418,66 @@ class LinuxBrowserSetup(
         saveState(loadState().copy(rootfsExtracted = true))
     }
 
-    /** Runs apt inside the guest: update, then install firefox-esr. */
-    suspend fun installFirefox(onProgress: (LinuxBrowserSetupProgress) -> Unit) {
+    /**
+     * Downloads the Lightpanda nightly aarch64 binary into the guest
+     * (`/root/lightpanda`) and verifies it runs with `lightpanda version`.
+     * No apt is involved: the binary only needs the guest's glibc, which
+     * trixie provides.
+     */
+    suspend fun installLightpanda(onProgress: (LinuxBrowserSetupProgress) -> Unit) {
         val runner = prootRunner()
-        onProgress(LinuxBrowserSetupProgress("firefox", log = "Running apt-get update inside Debian…"))
-        val update = runner.runGuest(
-            listOf("/usr/bin/apt-get", "update"),
-            env = ProotDriver.aptEnv,
-            timeoutMs = 10 * 60 * 1000,
-        )
-        if (!update.ok) {
-            throw IOException("apt-get update failed inside Debian (exit ${update.exitCode}): ${update.stderr.takeLast(400)}")
-        }
-        onProgress(LinuxBrowserSetupProgress("firefox", log = "Installing firefox-esr (about 150–200 MB download)…"))
-        val install = runner.runGuest(
-            listOf("/usr/bin/apt-get", "install", "-y", "firefox-esr"),
-            env = ProotDriver.aptEnv,
-            timeoutMs = 20 * 60 * 1000,
-        )
-        if (!install.ok) {
-            throw IOException("apt-get install firefox-esr failed (exit ${install.exitCode}): ${install.stderr.takeLast(400)}")
-        }
+        onProgress(LinuxBrowserSetupProgress("lightpanda", log = "Downloading Lightpanda (nightly aarch64)…"))
+        val hostFile = File(cacheDir, "lightpanda-aarch64-linux")
+        downloadLightpanda(hostFile, onProgress)
+        val guestFile = File(rootfsDir, "root/lightpanda")
+        guestFile.parentFile?.mkdirs()
+        hostFile.copyTo(guestFile, overwrite = true)
+        guestFile.setExecutable(true, false)
+        onProgress(LinuxBrowserSetupProgress("lightpanda", log = "Verifying Lightpanda (`lightpanda version`)…"))
         val version = runner.runGuest(
-            listOf("/usr/bin/firefox-esr", "--version"),
-            env = ProotDriver.firefoxEnv,
+            listOf("/root/lightpanda", "version"),
+            env = ProotDriver.guestEnv,
             timeoutMs = 120_000,
         )
+        if (!version.ok) {
+            throw IOException("Lightpanda does not run inside Debian: `lightpanda version` failed (exit ${version.exitCode}): ${version.stderr.takeLast(300)}")
+        }
         val versionText = version.stdout.trim().takeIf { it.isNotEmpty() }
-            ?: throw IOException("firefox-esr installed but --version produced no output.")
-        saveState(loadState().copy(firefoxInstalled = true, firefoxVersion = versionText))
-        onProgress(LinuxBrowserSetupProgress("firefox", log = "Firefox installed: $versionText"))
+            ?: throw IOException("Lightpanda installed but `lightpanda version` produced no output.")
+        saveState(loadState().copy(lightpandaInstalled = true, lightpandaVersion = versionText))
+        onProgress(LinuxBrowserSetupProgress("lightpanda", log = "Lightpanda installed: $versionText"))
     }
 
-    /** Smoke test: /bin/true runs, debian_version exists, firefox answers. */
+    /** Downloads the Lightpanda nightly binary (follows GitHub's redirect). */
+    private fun downloadLightpanda(target: File, onProgress: (LinuxBrowserSetupProgress) -> Unit) {
+        val request = Request.Builder().url(LIGHTPANDA_DOWNLOAD_URL).get().build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Lightpanda download failed (HTTP ${response.code}).")
+            val body = response.body ?: throw IOException("Lightpanda download returned an empty body.")
+            val total = body.contentLength().takeIf { it > 0 }
+            var downloaded = 0L
+            target.parentFile?.mkdirs()
+            if (target.isFile) target.delete()
+            FileOutputStream(target).use { out ->
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        out.write(buffer, 0, read)
+                        downloaded += read
+                        onProgress(LinuxBrowserSetupProgress("lightpanda", downloaded, total))
+                    }
+                    out.flush()
+                }
+            }
+            if (target.length() == 0L) {
+                target.delete()
+                throw IOException("Lightpanda download produced an empty file.")
+            }
+        }
+    }
+
+    /** Smoke test: /bin/true runs, debian_version exists, Lightpanda answers. */
     suspend fun verify(onProgress: (LinuxBrowserSetupProgress) -> Unit) {
         val runner = prootRunner()
         val smoke = runner.runGuest(listOf("/bin/true"), timeoutMs = 60_000)
@@ -475,14 +486,14 @@ class LinuxBrowserSetup(
             throw IOException("Debian rootfs is missing etc/debian_version.")
         }
         val version = runner.runGuest(
-            listOf("/usr/bin/firefox-esr", "--version"),
-            env = ProotDriver.firefoxEnv,
+            listOf("/root/lightpanda", "version"),
+            env = ProotDriver.guestEnv,
             timeoutMs = 120_000,
         )
         if (!version.ok || version.stdout.isBlank()) {
-            throw IOException("firefox-esr does not run inside Debian: ${version.stderr.takeLast(300)}")
+            throw IOException("Lightpanda does not run inside Debian: `lightpanda version` failed (exit ${version.exitCode}): ${version.stderr.takeLast(300)}")
         }
-        saveState(loadState().copy(firefoxInstalled = true, firefoxVersion = version.stdout.trim()))
+        saveState(loadState().copy(lightpandaInstalled = true, lightpandaVersion = version.stdout.trim()))
         onProgress(LinuxBrowserSetupProgress("verify", log = "Verified: ${version.stdout.trim()}"))
     }
 
@@ -505,12 +516,74 @@ internal fun buildBlobRequest(digest: String, existing: Long, token: String?): R
     return builder.build()
 }
 
+/** Nightly aarch64 binary (downloaded at setup, never bundled — AGPL-3.0). */
+internal const val LIGHTPANDA_DOWNLOAD_URL =
+    "https://github.com/lightpanda-io/browser/releases/download/nightly/lightpanda-aarch64-linux"
+
+/** Counts from one [extractTarGz] run. */
+data class TarExtractResult(
+    val files: Int,
+    val directories: Int,
+    val symlinks: Int,
+    val skipped: Int,
+)
+
 /**
- * The tar command for rootfs extraction. Always busybox tar: the Termux
- * `tar` binary in this prefix failed to start on-device (EACCES) even
- * though canExecute() was true, while busybox — the binary the prefix
- * itself was built with — always runs. Kept top-level so a unit test can
- * pin this choice.
+ * Extracts one .tar.gz layer into [dest] with plain Java (Apache Commons
+ * Compress). No binary is executed: direct exec of prefix binaries is
+ * denied on targetSdk 29+ (W^X). Handles regular files (the executable bit
+ * is preserved), directories and symlinks; anything else (device nodes,
+ * fifos, ...) is skipped and counted. Entries escaping [dest] are skipped
+ * too. Kept top-level so a unit test can pin it.
+ *
+ * Note the explicit device guard: Commons Compress reports `isFile == true`
+ * for character/block devices as well, so `isFile` alone would extract a
+ * device node as a regular file.
  */
-internal fun extractCommand(busyboxPath: String, layerPath: String, stagingPath: String): List<String> =
-    listOf(busyboxPath, "tar", "-xzf", layerPath, "-C", stagingPath)
+internal fun extractTarGz(archive: File, dest: File): TarExtractResult {
+    var files = 0
+    var directories = 0
+    var symlinks = 0
+    var skipped = 0
+    val destCanonical = dest.canonicalPath + File.separator
+    GZIPInputStream(archive.inputStream().buffered()).use { gz ->
+        TarArchiveInputStream(gz).use { tar ->
+            while (true) {
+                val entry = tar.nextTarEntry ?: break
+                val name = entry.name.removePrefix("./").removePrefix("/")
+                if (name.isEmpty()) {
+                    skipped++
+                    continue
+                }
+                val target = File(dest, name)
+                if (!target.canonicalPath.startsWith(destCanonical)) {
+                    skipped++
+                    continue
+                }
+                when {
+                    entry.isDirectory -> {
+                        target.mkdirs()
+                        directories++
+                    }
+                    entry.isSymbolicLink -> {
+                        target.parentFile?.mkdirs()
+                        runCatching { Files.deleteIfExists(target.toPath()) }
+                        runCatching {
+                            Files.createSymbolicLink(target.toPath(), Path.of(entry.linkName))
+                            symlinks++
+                        }.onFailure { skipped++ }
+                    }
+                    entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO -> skipped++
+                    entry.isFile -> {
+                        target.parentFile?.mkdirs()
+                        FileOutputStream(target).use { out -> tar.copyTo(out) }
+                        if (entry.mode and 0x49 != 0) target.setExecutable(true, false)
+                        files++
+                    }
+                    else -> skipped++
+                }
+            }
+        }
+    }
+    return TarExtractResult(files, directories, symlinks, skipped)
+}

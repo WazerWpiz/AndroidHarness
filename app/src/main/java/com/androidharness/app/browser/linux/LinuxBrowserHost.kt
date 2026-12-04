@@ -3,9 +3,8 @@ package com.androidharness.app.browser.linux
 import android.content.Context
 import com.androidharness.app.data.ImageStore
 import com.androidharness.app.data.env.LinuxEnvironmentManager
-import com.androidharness.app.tools.LinuxBrowserInstallExtensionTool
-import com.androidharness.app.tools.LinuxBrowserOpenTool
-import com.androidharness.app.tools.LinuxBrowserScreenshotTool
+import com.androidharness.app.tools.LinuxBrowserDumpPngTool
+import com.androidharness.app.tools.LinuxBrowserFetchTool
 import com.androidharness.app.tools.Tool
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -30,8 +29,9 @@ data class LinuxBrowserStatus(
 )
 
 /**
- * Owns the headless Linux browser: its setup (proot + Debian rootfs +
- * firefox-esr) and its session (headless Firefox + Marionette).
+ * Owns the headless Linux browser: its setup (proot + Debian trixie rootfs +
+ * a Lightpanda nightly binary) and its session (one-shot Lightpanda CLI
+ * fetches through proot).
  *
  * Mirrors the P16 pattern: the host owns the state, [tools] exposes the
  * agent tools, and the Settings card reads [status].
@@ -60,17 +60,9 @@ class LinuxBrowserHost(
     val status: StateFlow<LinuxBrowserStatus> = _status.asStateFlow()
 
     fun tools(): List<Tool> = listOf(
-        LinuxBrowserOpenTool(this),
-        LinuxBrowserInstallExtensionTool(this),
-        LinuxBrowserScreenshotTool(this),
+        LinuxBrowserFetchTool(this),
+        LinuxBrowserDumpPngTool(this),
     )
-
-    /** Starts Firefox if needed and returns a session-opened client. */
-    suspend fun ensureRunning(): MarionetteClient {
-        val client = session.ensureRunning()
-        refreshStatus()
-        return client
-    }
 
     fun stop() {
         session.stop()

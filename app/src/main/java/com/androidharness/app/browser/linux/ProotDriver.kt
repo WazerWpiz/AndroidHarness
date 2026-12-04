@@ -33,31 +33,15 @@ data class GuestResult(
  */
 object ProotDriver {
     /**
-     * Environment the guest Firefox runs with. The sandbox must be off under
-     * proot: Firefox's sandbox uses kernel features Android does not give to
-     * apps and proot cannot fake, so with it on every tab crashes
-     * (termux/proot#139). Consequence, stated wherever the feature is
-     * described: this browser is for TESTING ONLY, never for banking or
-     * important logins.
+     * Environment for guest commands. Lightpanda runs headless under proot
+     * with no sandbox of its own here — this browser is for TESTING ONLY,
+     * never for banking or important logins.
      */
-    val firefoxEnv: Map<String, String> = mapOf(
+    val guestEnv: Map<String, String> = mapOf(
         "HOME" to "/root",
         "TERM" to "xterm-256color",
         "LANG" to "C.UTF-8",
         "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-        "MOZ_DISABLE_CONTENT_SANDBOX" to "1",
-        "MOZ_FAKE_NO_SANDBOX" to "1",
-        "LIBGL_ALWAYS_SOFTWARE" to "1",
-        "MOZ_HEADLESS" to "1",
-    )
-
-    /** Env for guest package management (no interactive prompts). */
-    val aptEnv: Map<String, String> = mapOf(
-        "HOME" to "/root",
-        "TERM" to "xterm-256color",
-        "LANG" to "C.UTF-8",
-        "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-        "DEBIAN_FRONTEND" to "noninteractive",
     )
 
     /** Binds every proot login gets: the virtual filesystems plus /dev/pts. */
@@ -102,7 +86,7 @@ object ProotDriver {
      * Full bash command for [LinuxEnvironmentManager.shellProcessBuilder]:
      * guest env assignments, then `exec` so the spawned process IS proot
      * (destroying it kills proot, not a shell). [command] is the guest argv
-     * (e.g. /usr/bin/firefox-esr ...).
+     * (e.g. /root/lightpanda fetch ...).
      */
     fun buildShellCommand(
         prootBin: File,
@@ -229,7 +213,7 @@ class ProotRunner(
         return GuestResult(process.exitValue(), stdout.toString(), stderr.toString())
     }
 
-    /** Starts a long-lived guest process (the Firefox daemon). Caller owns it. */
+    /** Starts a long-lived guest process. Caller owns it. */
     fun startGuest(
         command: List<String>,
         env: Map<String, String> = emptyMap(),

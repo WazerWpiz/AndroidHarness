@@ -15,7 +15,7 @@ class ProotCommandTest {
         val argv = ProotDriver.buildProotArgv(
             prootBin,
             rootfs,
-            listOf("/usr/bin/firefox-esr", "--headless"),
+            listOf("/root/lightpanda", "fetch", "--dump", "markdown", "https://example.com"),
             extraBinds = listOf("/sdcard" to "/sdcard"),
         )
         assertEquals(prootBin.absolutePath, argv[0])
@@ -27,8 +27,8 @@ class ProotCommandTest {
         assertTrue(argv.contains("/sys:/sys"))
         assertTrue(argv.contains("/dev/pts:/dev/pts"))
         assertTrue(argv.contains("/sdcard:/sdcard"))
-        assertEquals("/usr/bin/firefox-esr", argv[argv.size - 2])
-        assertEquals("--headless", argv.last())
+        assertEquals("https://example.com", argv.last())
+        assertEquals("/root/lightpanda", argv[argv.size - 5])
     }
 
     @Test fun `shell command execs proot with env assignments first`() {
@@ -36,9 +36,9 @@ class ProotCommandTest {
             prootBin,
             rootfs,
             listOf("/bin/true"),
-            env = mapOf("MOZ_DISABLE_CONTENT_SANDBOX" to "1"),
+            env = mapOf("HOME" to "/root"),
         )
-        assertTrue(command.startsWith("MOZ_DISABLE_CONTENT_SANDBOX='1' exec "))
+        assertTrue(command.startsWith("HOME='/root' exec "))
         assertTrue(command.contains("'${prootBin.absolutePath}'"))
         assertTrue(command.contains("'/bin/true'"))
     }
@@ -48,13 +48,12 @@ class ProotCommandTest {
         assertEquals("'plain'", ProotDriver.shellQuote("plain"))
     }
 
-    @Test fun `firefox env disables the sandbox and forces software rendering`() {
-        val env = ProotDriver.firefoxEnv
-        assertEquals("1", env["MOZ_DISABLE_CONTENT_SANDBOX"])
-        assertEquals("1", env["MOZ_FAKE_NO_SANDBOX"])
-        assertEquals("1", env["LIBGL_ALWAYS_SOFTWARE"])
-        assertEquals("1", env["MOZ_HEADLESS"])
+    @Test fun `guest env has a sane home and path and no firefox keys`() {
+        val env = ProotDriver.guestEnv
         assertEquals("/root", env["HOME"])
+        assertTrue(env["PATH"]?.contains("/usr/bin") == true)
+        assertFalse(env.containsKey("MOZ_DISABLE_CONTENT_SANDBOX"))
+        assertFalse(env.containsKey("MOZ_HEADLESS"))
     }
 
     @Test fun `fixup rewrites absolute symlinks to relative ones`() {

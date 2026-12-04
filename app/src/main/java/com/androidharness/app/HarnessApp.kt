@@ -357,9 +357,10 @@ class AppContainer(val appContext: Context) {
         },
     )
     val browser = com.androidharness.app.browser.BrowserController(appContext, images)
-    // Headless Linux browser (Fase 1): Debian + Firefox ESR under proot,
-    // driven over Marionette. No X server, no GPL code; the proot binary
-    // and the rootfs are downloaded at setup time, never bundled.
+    // Headless Linux browser: Debian trixie + Lightpanda under proot,
+    // driven by one-shot CLI fetches. No X server, no GPL code; the proot
+    // binary and the rootfs are downloaded at setup time, never bundled.
+    // Lightpanda is AGPL-3.0: only its binary is downloaded, never embedded.
     val linuxBrowserHost = com.androidharness.app.browser.linux.LinuxBrowserHost.at(
         appContext, linuxEnv, fetchClient, images,
     )
