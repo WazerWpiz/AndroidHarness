@@ -357,18 +357,10 @@ class AppContainer(val appContext: Context) {
         },
     )
     val browser = com.androidharness.app.browser.BrowserController(appContext, images)
-    // Headless Linux browser: Debian trixie + Lightpanda under proot,
-    // driven by one-shot CLI fetches. No X server, no GPL code; the proot
-    // binary and the rootfs are downloaded at setup time, never bundled.
-    // Lightpanda is AGPL-3.0: only its binary is downloaded, never embedded.
-    val linuxBrowserHost = com.androidharness.app.browser.linux.LinuxBrowserHost.at(
-        appContext, linuxEnv, fetchClient, images,
-    )
     val registry = ToolRegistry.default(
         fetchClient, todoStore, backgroundProcesses, linuxEnv, shizuku, shellRouter, skills, codeGraph,
         imageStore = images,
         browserController = browser,
-        linuxBrowser = linuxBrowserHost,
         searchApi = { searchApiConfig },
         searchApiRefresh = ::resolveSearchApiConfig,
         searchSetup = { searchSetup },

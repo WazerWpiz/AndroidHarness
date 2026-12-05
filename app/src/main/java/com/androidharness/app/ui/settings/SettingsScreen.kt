@@ -607,7 +607,6 @@ private fun SettingsScreenContent(
                             onOpenConfiguration = { openPage(SettingsPage.CONFIGURATION) })
                         SettingsPage.BROWSER -> {
                             ExtensionBrowserSection()
-                            LinuxBrowserSection()
                         }
                         SettingsPage.TELEGRAM -> TelegramSection(container)
                         SettingsPage.WORKSPACE -> {
