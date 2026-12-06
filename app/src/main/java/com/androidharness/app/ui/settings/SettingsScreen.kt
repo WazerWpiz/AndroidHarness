@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -2607,23 +2608,49 @@ private fun DualModelSection(
                     model = settings.editorModel
                         ?: providers.firstOrNull { it.id == (settings.editorProviderId ?: fallbackProviderId) }?.model,
                 ) { pickingRole = "editor" }
+                // Trio mode: the Critic reviews the Writer's draft against
+                // the files on disk before the Editor applies it.
+                SettingRow(
+                    icon = Icons.Rounded.RateReview,
+                    title = stringResource(R.string.settings_dual_models_critic_title),
+                    subtitle = stringResource(R.string.settings_dual_models_critic_subtitle),
+                    onClick = { scope.launch { container.settings.setCriticEnabled(!settings.criticEnabled) } },
+                    trailing = { Switch(checked = settings.criticEnabled, onCheckedChange = null) },
+                )
+                if (settings.criticEnabled) {
+                    ModelRoleRow(
+                        label = stringResource(R.string.settings_search_critic_model_title),
+                        model = settings.criticModel
+                            ?: providers.firstOrNull { it.id == (settings.criticProviderId ?: fallbackProviderId) }?.model,
+                    ) { pickingRole = "critic" }
+                }
             }
         }
     }
 
     pickingRole?.let { role ->
-        val isWriter = role == "writer"
+        val isEditor = role == "editor"
         ModelPickerSheet(
             providers = providers,
-            activeProviderId = (if (isWriter) settings.writerProviderId else settings.editorProviderId)
-                ?: fallbackProviderId,
-            activeModel = if (isWriter) settings.writerModel else settings.editorModel,
+            activeProviderId = (when (role) {
+                "writer" -> settings.writerProviderId
+                "editor" -> settings.editorProviderId
+                else -> settings.criticProviderId
+            }) ?: fallbackProviderId,
+            activeModel = when (role) {
+                "writer" -> settings.writerModel
+                "editor" -> settings.editorModel
+                else -> settings.criticModel
+            },
             catalogs = catalogs,
             onDismiss = { pickingRole = null },
             onSelect = { providerId, model ->
                 scope.launch {
-                    if (isWriter) container.settings.setWriterModel(providerId, model)
-                    else container.settings.setEditorModel(providerId, model)
+                    when (role) {
+                        "writer" -> container.settings.setWriterModel(providerId, model)
+                        "editor" -> container.settings.setEditorModel(providerId, model)
+                        else -> container.settings.setCriticModel(providerId, model)
+                    }
                 }
                 pickingRole = null
             },
@@ -2658,23 +2685,29 @@ private fun DualModelSection(
             },
             // The Editor applies drafts with the edit tools, so only models
             // the catalog reports as tool-capable are listed for it. The
-            // Writer takes any model, including free ones without tools.
-            toolsOnly = !isWriter,
+            // Writer and the Critic take any model, including free ones
+            // without tools.
+            toolsOnly = isEditor,
         )
     }
 
     managingRoleProvider?.let { role ->
-        val isWriter = role == "writer"
         ProviderManagerSheet(
             providers = providers,
-            activeProviderId = (if (isWriter) settings.writerProviderId else settings.editorProviderId)
-                ?: fallbackProviderId,
+            activeProviderId = (when (role) {
+                "writer" -> settings.writerProviderId
+                "editor" -> settings.editorProviderId
+                else -> settings.criticProviderId
+            }) ?: fallbackProviderId,
             apiKeys = container.providers::apiKeys,
             onDismiss = { managingRoleProvider = null },
             onSetActive = { providerId ->
                 scope.launch {
-                    if (isWriter) container.settings.setWriterModel(providerId, null)
-                    else container.settings.setEditorModel(providerId, null)
+                    when (role) {
+                        "writer" -> container.settings.setWriterModel(providerId, null)
+                        "editor" -> container.settings.setEditorModel(providerId, null)
+                        else -> container.settings.setCriticModel(providerId, null)
+                    }
                 }
                 managingRoleProvider = null
             },
@@ -2693,8 +2726,11 @@ private fun DualModelSection(
                         container.providers.update(updated, apiKey)
                         updated
                     }
-                    if (isWriter) container.settings.setWriterModel(created.id, null)
-                    else container.settings.setEditorModel(created.id, null)
+                    when (role) {
+                        "writer" -> container.settings.setWriterModel(created.id, null)
+                        "editor" -> container.settings.setEditorModel(created.id, null)
+                        else -> container.settings.setCriticModel(created.id, null)
+                    }
                     managingRoleProvider = null
                 }
             },

@@ -2,7 +2,9 @@ package com.androidharness.app.agent
 
 import com.androidharness.app.core.ChatMessage
 import com.androidharness.app.core.Role
+import com.androidharness.app.llm.HarnessProvider
 import com.androidharness.app.llm.ProviderConfig
+import com.androidharness.app.llm.ProviderType
 import com.androidharness.app.llm.StreamEvent
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -106,6 +108,85 @@ class DualModelTest {
         assertTrue(text.contains("read_file"))
         assertTrue(text.contains("WriterX"))
         assertTrue(text.contains("Add a button"))
+    }
+
+    @Test fun `writer retry runs once on unparseable, then uses the retry draft`() = runBlocking {
+        var calls = 0
+        val run = DualModelChain.runWriterWithRetry("sys",
+            listOf(ChatMessage(role = Role.USER, text = "hi"))) { _, _ ->
+            calls++
+            if (calls == 1) Result.success("Here is a plan with no code.")
+            else Result.success("File: a.kt\n```kotlin\none\n```")
+        }
+        assertEquals(2, calls)
+        assertEquals(DualModelWriterOutcome.Drafts(listOf(DualModelDraft("a.kt", "one"))), run.outcome)
+        assertTrue(run.rawText.contains("one"))
+    }
+
+    @Test fun `writer retry stops after one retry and reports unparseable`() = runBlocking {
+        var calls = 0
+        val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
+            calls++
+            Result.success("Still no code here.")
+        }
+        assertEquals(2, calls)
+        assertEquals(DualModelWriterOutcome.Unparseable, run.outcome)
+    }
+
+    @Test fun `writer refusal is not retried`() = runBlocking {
+        var calls = 0
+        val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
+            calls++
+            Result.success("Maaf, saya tidak bisa.")
+        }
+        assertEquals(1, calls)
+        assertEquals(DualModelWriterOutcome.Refused, run.outcome)
+    }
+
+    @Test fun `writer retry system reminds the format and shows the failed output`() {
+        val prompt = DualModelPrompts.writerRetrySystem("some prose without code")
+        assertTrue(prompt.contains("File: <workspace-relative path>"))
+        assertTrue(prompt.contains("some prose without code"))
+    }
+
+    @Test fun `role resolver picks the slot, falls back to active, and reports a missing key`() {
+        val active = ProviderConfig("active", "Active", ProviderType.OPENAI_COMPAT, "https://example.test", "active-model")
+        val writer = ProviderConfig("w", "Writer", ProviderType.OPENAI_COMPAT, "https://example.test", "writer-model")
+        val providers = listOf(active, writer)
+        val resolved = DualRoleResolver.resolve("w", "writer-model", providers, active, null) { "secret" }
+        assertEquals(DualRoleResolution.Resolved(DualRoleChoice(writer, "writer-model", "secret")), resolved)
+        // An unknown slot provider falls back to the active provider.
+        val fallback = DualRoleResolver.resolve("gone", null, providers, active, null) { "secret" }
+        assertEquals(DualRoleResolution.Resolved(DualRoleChoice(active, "active-model", "secret")), fallback)
+        // A blank key is reported with the provider name.
+        val noKey = DualRoleResolver.resolve("w", null, providers, active, null) { null }
+        assertEquals(DualRoleResolution.NoKey("Writer"), noKey)
+        // No provider anywhere.
+        assertEquals(DualRoleResolution.NoProvider,
+            DualRoleResolver.resolve(null, null, emptyList(), null, null) { null })
+    }
+
+    @Test fun `role resolver uses the harness key for the harness provider`() {
+        val harness = ProviderConfig(HarnessProvider.ID, "Harness", ProviderType.OPENAI_COMPAT, "https://example.test", "hm")
+        val resolved = DualRoleResolver.resolve(HarnessProvider.ID, null, listOf(harness), null, "harness-key") { null }
+        assertEquals(DualRoleResolution.Resolved(DualRoleChoice(harness, "hm", "harness-key")), resolved)
+    }
+
+    @Test fun `editor tools check only refuses a positively tool-less model`() {
+        assertTrue(DualRoleResolver.editorToolsSupported(null))
+        assertTrue(DualRoleResolver.editorToolsSupported(true))
+        assertFalse(DualRoleResolver.editorToolsSupported(false))
+    }
+
+    @Test fun `visible draft text shows the header and every file, raw output is bounded`() {
+        val text = DualModelPrompts.writerDraftVisibleText("Draft Penulis (free):",
+            listOf(DualModelDraft("a.kt", "fun a() {}"), DualModelDraft("b.kt", "fun b() {}")))
+        assertTrue(text.startsWith("Draft Penulis (free):"))
+        assertTrue(text.contains("File: a.kt") && text.contains("fun a() {}"))
+        assertTrue(text.contains("File: b.kt") && text.contains("fun b() {}"))
+        val raw = DualModelPrompts.writerRawVisibleText("Header:", "x".repeat(10_000))
+        assertTrue(raw.startsWith("Header:"))
+        assertTrue(raw.length <= "Header:".length + 2 + DualModelChain.MAX_VISIBLE_RAW_CHARS)
     }
 
     @Test fun `writer collects text deltas and throws on provider failure`() = runBlocking {

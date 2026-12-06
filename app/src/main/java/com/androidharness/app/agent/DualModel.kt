@@ -2,6 +2,9 @@ package com.androidharness.app.agent
 
 import com.androidharness.app.core.ChatMessage
 import com.androidharness.app.core.Role
+import com.androidharness.app.llm.HarnessProvider
+import com.androidharness.app.llm.ProviderConfig
+import com.androidharness.app.llm.effectiveApiKey
 
 /**
  * Two models, one Code task (dual-model mode, Code chat only).
@@ -122,6 +125,37 @@ object DualModelDecisions {
         else DualModelWriterOutcome.Drafts(drafts)
     }
 
+    /**
+     * What the Critic did with the Writer's drafts. A Corrected answer wins
+     * over prose: drafts are parsed first, so a Critic that fixes code is
+     * used even when it also writes an explanation. A plain "OK" (or "Oke")
+     * approves the Writer's drafts. Anything else — failure, refusal, prose
+     * without drafts — is Unusable, and the caller keeps the Writer's
+     * drafts: the Critic never blocks a run.
+     */
+    fun decideCriticOutcome(result: Result<String>, originalDrafts: List<DualModelDraft>): DualModelCriticOutcome {
+        val text = result.getOrElse { return DualModelCriticOutcome.Unusable }
+        if (text.isBlank()) return DualModelCriticOutcome.Unusable
+        if (DualModelRefusal.looksLikeRefusal(text)) return DualModelCriticOutcome.Unusable
+        val drafts = DualModelDraftParser.parse(text)
+        if (drafts.isNotEmpty()) return DualModelCriticOutcome.Corrected(mergeDrafts(originalDrafts, drafts))
+        val trimmed = text.trim().lowercase()
+        val ok = trimmed == "ok" || trimmed == "ok." || trimmed == "oke" || trimmed == "oke." ||
+            ((trimmed.startsWith("ok") || trimmed.startsWith("oke")) && trimmed.length <= 120 && !trimmed.contains("```"))
+        return if (ok) DualModelCriticOutcome.Approved else DualModelCriticOutcome.Unusable
+    }
+
+    /** Critic drafts replace the Writer's draft for the same path; untouched paths keep the Writer's. */
+    fun mergeDrafts(original: List<DualModelDraft>, corrected: List<DualModelDraft>): List<DualModelDraft> {
+        val byPath = original.associateBy { it.path }.toMutableMap()
+        val order = original.map { it.path }.toMutableList()
+        for (draft in corrected) {
+            if (draft.path !in byPath) order += draft.path
+            byPath[draft.path] = draft
+        }
+        return order.take(DualModelDraftParser.MAX_DRAFTS).mapNotNull { byPath[it] }
+    }
+
     /** Short model name for the "written by / applied by" label. */
     fun shortName(model: String): String = model.substringAfterLast('/').takeIf { it.isNotBlank() } ?: model
 }
@@ -180,4 +214,172 @@ object DualModelPrompts {
     /** Short follow-up for the single Editor retry: the draft is still in history. */
     fun editorRetryText(): String =
         "The previous Editor attempt failed or was refused. Try again: apply the draft in the system message above with the edit tools. Do not write from scratch."
+
+    /**
+     * Retry after an unreadable draft: remind the format, and show the failed
+     * output (bounded) so the model can see its own mistake.
+     */
+    fun writerRetrySystem(firstOutput: String): String = """
+        Your previous reply could not be read as file drafts. Write it again,
+        exactly in this format and nothing else:
+        File: <workspace-relative path>
+        ```<language>
+        <complete new content of the file>
+        ```
+        One fenced block per file, full content in each block, no explanation
+        outside the blocks. Your previous reply was:
+        ${firstOutput.take(2_000)}
+    """.trimIndent()
+
+    /** The Critic reviews drafts only: no tools, no file access of its own. */
+    fun criticSystem(): String = """
+        You review code drafts. You have no tools and cannot read or change any file.
+        The user request, the Writer's draft, and the current content of each target
+        file are in the next message. If the draft is correct and complete, reply
+        with exactly one line: OK
+        If anything is wrong, incomplete, or would break the existing file, return
+        the corrected draft in the same format the Writer used:
+        File: <workspace-relative path>
+        ```<language>
+        <complete new content of the file>
+        ```
+        Only include files you actually change; untouched files keep the Writer's
+        draft. No explanation outside the blocks.
+    """.trimIndent()
+
+    /** One user message carrying the request, the draft, and the files on disk now. */
+    fun criticMessages(userText: String, drafts: List<DualModelDraft>, fileContents: Map<String, String>): List<ChatMessage> {
+        val text = buildString {
+            appendLine("User request: $userText")
+            appendLine()
+            appendLine("Writer's draft:")
+            for (draft in drafts) {
+                appendLine("--- File: ${draft.path} ---")
+                appendLine(draft.content)
+                appendLine("--- end of ${draft.path} ---")
+            }
+            for ((path, content) in fileContents) {
+                appendLine()
+                appendLine("Current content of $path:")
+                appendLine("```")
+                appendLine(content)
+                appendLine("```")
+            }
+        }
+        return listOf(ChatMessage(role = Role.USER, text = text.toString()))
+    }
+
+    /** Visible text of parsed drafts, shown in the chat so the user can see what the Writer wrote. */
+    fun writerDraftVisibleText(header: String, drafts: List<DualModelDraft>): String = buildString {
+        appendLine(header)
+        for (draft in drafts) {
+            appendLine()
+            appendLine("File: ${draft.path}")
+            appendLine("```")
+            appendLine(draft.content)
+            appendLine("```")
+        }
+    }.trimEnd()
+
+    /** Visible text of an unreadable Writer reply: the raw output, bounded, so the failure is diagnosable. */
+    fun writerRawVisibleText(header: String, rawText: String): String =
+        "$header\n\n" + rawText.take(DualModelChain.MAX_VISIBLE_RAW_CHARS)
+}
+
+/** One resolved text-role slot in a dual/trio chain: provider, model, key. */
+data class DualRoleChoice(val provider: ProviderConfig, val model: String, val apiKey: String)
+
+sealed interface DualRoleResolution {
+    data class Resolved(val choice: DualRoleChoice) : DualRoleResolution
+    data object NoProvider : DualRoleResolution
+    data class NoKey(val providerName: String) : DualRoleResolution
+}
+
+/**
+ * The single shared resolution path for every text role in a dual/trio
+ * chain (Writer, Critic). A slot without a provider falls back to the
+ * active provider, keeping its model override; a slot without a model keeps
+ * the provider's default model. The Editor's provider/model/key stay in the
+ * run flow (entangled with planning/retry), but its tool-capability check
+ * goes through [editorToolsSupported] here so the rule lives in one place.
+ */
+object DualRoleResolver {
+    fun resolve(
+        slotProviderId: String?,
+        slotModel: String?,
+        providers: List<ProviderConfig>,
+        activeProvider: ProviderConfig?,
+        harnessApiKey: String?,
+        apiKeyFor: (String) -> String?,
+    ): DualRoleResolution {
+        val provider = slotProviderId?.let { id -> providers.firstOrNull { it.id == id } }
+            ?: activeProvider ?: return DualRoleResolution.NoProvider
+        val model = slotModel?.takeIf { it.isNotBlank() } ?: provider.model
+        val key = if (provider.id == HarnessProvider.ID) harnessApiKey.orEmpty()
+        else provider.effectiveApiKey(apiKeyFor(provider.id))
+        if (key.isBlank()) return DualRoleResolution.NoKey(provider.name.toString())
+        return DualRoleResolution.Resolved(DualRoleChoice(provider, model, key))
+    }
+
+    /** True unless the catalog positively reports this model as tool-less. */
+    fun editorToolsSupported(tools: Boolean?): Boolean = tools != false
+}
+
+/** What one Writer attempt (plus its single retry) produced, and the raw text to show. */
+data class DualModelWriterRun(val outcome: DualModelWriterOutcome, val rawText: String)
+
+/** What the Critic did with the Writer's drafts. */
+sealed interface DualModelCriticOutcome {
+    /** The draft is fine as-is. */
+    data object Approved : DualModelCriticOutcome
+    /** Use these drafts instead (merged with the Writer's by path). */
+    data class Corrected(val drafts: List<DualModelDraft>) : DualModelCriticOutcome
+    /** Critic failed, refused, or answered unreadably: keep the Writer's drafts. */
+    data object Unusable : DualModelCriticOutcome
+}
+
+data class DualModelCriticRun(val outcome: DualModelCriticOutcome, val drafts: List<DualModelDraft>)
+
+/**
+ * The role chain, as pure suspend orchestration over an injected no-tools
+ * completion call. The caller supplies the model call; this decides retries
+ * and fallbacks so every mode (dual, trio) runs the same steps. The Writer
+ * gets exactly one retry, only on Unparseable: a refusal is not a format
+ * problem, so retrying it would only burn tokens.
+ */
+object DualModelChain {
+    /** Current file content sent to the Critic, per file. */
+    const val MAX_CRITIC_FILE_CHARS = 8_000
+    /** Raw Writer output shown in the chat when a draft cannot be read. */
+    const val MAX_VISIBLE_RAW_CHARS = 4_000
+
+    suspend fun runWriterWithRetry(
+        system: String,
+        messages: List<ChatMessage>,
+        call: suspend (system: String, messages: List<ChatMessage>) -> Result<String>,
+    ): DualModelWriterRun {
+        val first = call(system, messages)
+        val firstText = first.getOrNull().orEmpty()
+        val firstOutcome = DualModelDecisions.decideWriterOutcome(first)
+        if (firstOutcome !is DualModelWriterOutcome.Unparseable) {
+            return DualModelWriterRun(firstOutcome, firstText)
+        }
+        val retry = call(DualModelPrompts.writerRetrySystem(firstText), messages)
+        val retryText = retry.getOrNull().orEmpty()
+        return DualModelWriterRun(DualModelDecisions.decideWriterOutcome(retry), retryText)
+    }
+
+    suspend fun runCritic(
+        system: String,
+        messages: List<ChatMessage>,
+        originalDrafts: List<DualModelDraft>,
+        call: suspend (system: String, messages: List<ChatMessage>) -> Result<String>,
+    ): DualModelCriticRun {
+        val outcome = DualModelDecisions.decideCriticOutcome(call(system, messages), originalDrafts)
+        return when (outcome) {
+            DualModelCriticOutcome.Approved -> DualModelCriticRun(outcome, originalDrafts)
+            is DualModelCriticOutcome.Corrected -> DualModelCriticRun(outcome, outcome.drafts)
+            DualModelCriticOutcome.Unusable -> DualModelCriticRun(outcome, originalDrafts)
+        }
+    }
 }

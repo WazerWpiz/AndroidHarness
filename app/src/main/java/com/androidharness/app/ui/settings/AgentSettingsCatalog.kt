@@ -357,6 +357,10 @@ internal object AgentSettingsCatalog {
             "Two models in Code chat: a Writer writes without tools, an Editor applies the draft to files (models are picked on the page).",
             R.string.settings_anchor_dual_models, "dual writer editor two models code",
             read = { it.dualModelsEnabled.toString() }, write = { r, v -> r.setDualModelsEnabled(bool(v)) }),
+        AgentSetting("critic", R.string.settings_dual_models_critic_title, SettingsPage.MODELS, SettingKind.Toggle,
+            "Trio mode: a Critic reviews the Writer's draft before the Editor applies it (models are picked on the page).",
+            R.string.settings_anchor_dual_models, "critic review trio writer editor",
+            read = { it.criticEnabled.toString() }, write = { r, v -> r.setCriticEnabled(bool(v)) }),
         // Sub-agents
         AgentSetting("subagents_enabled", R.string.subagents_enable_title, SettingsPage.SUBAGENT, SettingKind.Toggle,
             "Master switch for subagents. Off removes the subagent tools and stops running subagents. You can turn it off for the user but never back on.",

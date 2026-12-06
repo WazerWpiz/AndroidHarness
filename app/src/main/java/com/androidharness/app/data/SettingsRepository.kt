@@ -143,6 +143,14 @@ data class AppSettings(
     val writerModel: String? = null,
     val editorProviderId: String? = null,
     val editorModel: String? = null,
+    /**
+     * Trio mode: when dual models are on, the Critic reviews the Writer's
+     * draft against the files on disk before the Editor applies it. Off
+     * (default) skips the review; the Critic never writes files itself.
+     */
+    val criticEnabled: Boolean = false,
+    val criticProviderId: String? = null,
+    val criticModel: String? = null,
     /** The one-time "you can now use two models" chat dialog was dismissed. */
     val planningModelsPromoSeen: Boolean = false,
     /** The one-time introductory fork dialog was dismissed. */
@@ -441,6 +449,9 @@ class SettingsRepository(private val context: Context) {
         val WRITER_MODEL = stringPreferencesKey("writer_model")
         val EDITOR_PROVIDER = stringPreferencesKey("editor_provider_id")
         val EDITOR_MODEL = stringPreferencesKey("editor_model")
+        val CRITIC_ENABLED = booleanPreferencesKey("critic_enabled")
+        val CRITIC_PROVIDER = stringPreferencesKey("critic_provider_id")
+        val CRITIC_MODEL = stringPreferencesKey("critic_model")
         val PLANNING_PROMO_SEEN = booleanPreferencesKey("planning_promo_seen")
         val FORK_PROMO_SEEN = booleanPreferencesKey("fork_promo_seen")
         val DONATION_NOTICE_DISMISSED = booleanPreferencesKey("donation_notice_dismissed")
@@ -613,6 +624,9 @@ class SettingsRepository(private val context: Context) {
             writerModel = prefs[Keys.WRITER_MODEL],
             editorProviderId = prefs[Keys.EDITOR_PROVIDER],
             editorModel = prefs[Keys.EDITOR_MODEL],
+            criticEnabled = prefs[Keys.CRITIC_ENABLED] ?: false,
+            criticProviderId = prefs[Keys.CRITIC_PROVIDER],
+            criticModel = prefs[Keys.CRITIC_MODEL],
             subagentProviderId = prefs[Keys.SUBAGENT_PROVIDER],
             subagentModel = prefs[Keys.SUBAGENT_MODEL],
             planningModelsPromoSeen = prefs[Keys.PLANNING_PROMO_SEEN] ?: false,
@@ -824,12 +838,14 @@ class SettingsRepository(private val context: Context) {
             p[Keys.CAVEMAN_WENYAN] = s.cavemanWenyan
             p[Keys.PLANNING_MODELS_ENABLED] = s.planningModelsEnabled
             p[Keys.DUAL_MODELS_ENABLED] = s.dualModelsEnabled
+            p[Keys.CRITIC_ENABLED] = s.criticEnabled
             p[Keys.SAME_MODEL_ACROSS_CHATS] = s.sameModelAcrossChats
             listOf(Keys.ACTIVE_PROVIDER to s.activeProviderId, Keys.ACTIVE_MODEL to s.activeModel,
                 Keys.PLANNING_PROVIDER to s.planningProviderId, Keys.PLANNING_MODEL to s.planningModel,
                 Keys.EXECUTION_PROVIDER to s.executionProviderId, Keys.EXECUTION_MODEL to s.executionModel,
                 Keys.WRITER_PROVIDER to s.writerProviderId, Keys.WRITER_MODEL to s.writerModel,
                 Keys.EDITOR_PROVIDER to s.editorProviderId, Keys.EDITOR_MODEL to s.editorModel,
+                Keys.CRITIC_PROVIDER to s.criticProviderId, Keys.CRITIC_MODEL to s.criticModel,
                 Keys.SUBAGENT_PROVIDER to s.subagentProviderId, Keys.SUBAGENT_MODEL to s.subagentModel,
                 Keys.ASSISTANT_PROVIDER to s.assistantProviderId, Keys.ASSISTANT_MODEL to s.assistantModel
             ).forEach { (key, value) -> if (value == null) p.remove(key) else p[key] = value }
@@ -1271,6 +1287,19 @@ class SettingsRepository(private val context: Context) {
             else prefs[Keys.EDITOR_PROVIDER] = providerId
             if (model.isNullOrBlank()) prefs.remove(Keys.EDITOR_MODEL)
             else prefs[Keys.EDITOR_MODEL] = model
+        }
+    }
+
+    suspend fun setCriticEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.CRITIC_ENABLED] = enabled }
+    }
+
+    suspend fun setCriticModel(providerId: String?, model: String?) {
+        context.settingsStore.edit { prefs ->
+            if (providerId == null) prefs.remove(Keys.CRITIC_PROVIDER)
+            else prefs[Keys.CRITIC_PROVIDER] = providerId
+            if (model.isNullOrBlank()) prefs.remove(Keys.CRITIC_MODEL)
+            else prefs[Keys.CRITIC_MODEL] = model
         }
     }
 

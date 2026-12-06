@@ -195,6 +195,10 @@ data class ChatUiState(
     val writerModel: String? = null,
     val editorProviderId: String? = null,
     val editorModel: String? = null,
+    /** Trio mode: the Critic reviews the Writer's draft before the Editor applies it. */
+    val criticEnabled: Boolean = false,
+    val criticProviderId: String? = null,
+    val criticModel: String? = null,
     /** "Written by X, applied by Y" for the latest dual-model turn; null otherwise. */
     val dualModelAttribution: String? = null,
     /** True while the one-time planning-models dialog should be up; shown on plan-mode switch. */
@@ -812,6 +816,9 @@ class ChatViewModel(
             writerModel = settings.writerModel,
             editorProviderId = settings.editorProviderId,
             editorModel = settings.editorModel,
+            criticEnabled = settings.criticEnabled,
+            criticProviderId = settings.criticProviderId,
+            criticModel = settings.criticModel,
             forkPromoSeen = settings.forkPromoSeen,
             voiceEngine = settings.voiceEngine,
             groqWhisperModel = settings.groqWhisperModel,
@@ -1891,6 +1898,7 @@ class ChatViewModel(
         // single-model resolution below becomes the Editor; the Writer
         // resolves from its own slot in the same way.
         val dualActive = s0.dualModelsEnabled && !s0.conversation.isChat && replacement == null && retryModel == null
+        val trioActive = dualActive && s0.criticEnabled
         val retryChoice = retryModel?.let { pick ->
             s0.providers.firstOrNull { it.id == pick.providerId }?.let { it to pick.modelId }
         }
@@ -1965,30 +1973,47 @@ class ChatViewModel(
             _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, (provider.name).toString())) }
             return false
         }
-        // The Writer resolves from its own slot (any model, tools or not),
-        // falling back to the active provider/model like the Editor does.
-        val writerChoice: Triple<ProviderConfig, String, String>? = if (!dualActive) null else {
-            val writerProvider = s0.writerProviderId?.let { id -> s0.providers.firstOrNull { it.id == id } }
-                ?: s0.activeProvider
-            if (writerProvider == null) {
-                _state.update { it.copy(error = c.appContext.getString(R.string.ui_no_provider_configured_add_one_from_the)) }
-                return false
+        // Text roles (Writer, Critic) resolve through one shared helper:
+        // slot provider/model, falling back to the active provider like the
+        // Editor does. The Editor applies drafts with the edit tools: refuse
+        // a model the catalog positively reports as tool-less before any work.
+        val writerChoice: com.androidharness.app.agent.DualRoleChoice? = if (!dualActive) null else {
+            when (val resolved = com.androidharness.app.agent.DualRoleResolver.resolve(
+                s0.writerProviderId, s0.writerModel, s0.providers, s0.activeProvider,
+                c.providers.harnessApiKey(s0.providers)
+            ) { id -> c.providers.apiKey(id) }) {
+                is com.androidharness.app.agent.DualRoleResolution.Resolved -> resolved.choice
+                com.androidharness.app.agent.DualRoleResolution.NoProvider -> {
+                    _state.update { it.copy(error = c.appContext.getString(R.string.ui_no_provider_configured_add_one_from_the)) }
+                    return false
+                }
+                is com.androidharness.app.agent.DualRoleResolution.NoKey -> {
+                    _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, resolved.providerName)) }
+                    return false
+                }
             }
-            val writerModel = s0.writerModel?.takeIf { it.isNotBlank() } ?: writerProvider.model
-            val writerKey = if (writerProvider.id == com.androidharness.app.llm.HarnessProvider.ID) c.providers.harnessApiKey(s0.providers)
-            else writerProvider.effectiveApiKey(c.providers.apiKey(writerProvider.id))
-            if (writerKey.isBlank()) {
-                _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, (writerProvider.name).toString())) }
-                return false
+        }
+        val criticChoice: com.androidharness.app.agent.DualRoleChoice? = if (!trioActive) null else {
+            when (val resolved = com.androidharness.app.agent.DualRoleResolver.resolve(
+                s0.criticProviderId, s0.criticModel, s0.providers, s0.activeProvider,
+                c.providers.harnessApiKey(s0.providers)
+            ) { id -> c.providers.apiKey(id) }) {
+                is com.androidharness.app.agent.DualRoleResolution.Resolved -> resolved.choice
+                com.androidharness.app.agent.DualRoleResolution.NoProvider -> {
+                    _state.update { it.copy(error = c.appContext.getString(R.string.ui_no_provider_configured_add_one_from_the)) }
+                    return false
+                }
+                is com.androidharness.app.agent.DualRoleResolution.NoKey -> {
+                    _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, resolved.providerName)) }
+                    return false
+                }
             }
-            // The Editor applies drafts with the edit tools: refuse a model
-            // the catalog positively reports as tool-less before any work.
-            val editorTools = s0.catalogs[provider.id]?.firstOrNull { it.id == roleModel }?.tools
-            if (editorTools == false) {
-                _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_editor_no_tools)) }
-                return false
-            }
-            Triple(writerProvider, writerModel, writerKey)
+        }
+        if (dualActive && !com.androidharness.app.agent.DualRoleResolver.editorToolsSupported(
+                s0.catalogs[provider.id]?.firstOrNull { it.id == roleModel }?.tools
+            )) {
+            _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_editor_no_tools)) }
+            return false
         }
 
         val imageRefs = replacement?.images ?: pendingAttachments.toList()
@@ -2066,26 +2091,36 @@ class ChatViewModel(
                 if (replacement != null) {
                     check(targetSession != null && targetSession == sessionId) { c.appContext.getString(R.string.ui_the_active_chat_changed) }
                 }
-                // Dual-model (Code only): the Writer drafts without tools;
-                // the Editor applies the draft. The draft rides as a system
-                // message: invisible in the chat list, but part of the run
-                // history the Editor sees. The user message stays the
-                // request exactly as typed. A Writer failure or refusal stops
-                // the run; an unreadable draft falls back to the Editor
-                // working alone, with a one-line notice.
+                // Dual/trio-model (Code only): the Writer drafts without
+                // tools (one retry on an unreadable draft), the Critic
+                // optionally reviews it against the files on disk, and the
+                // Editor applies the final draft. The draft rides as a
+                // system message: invisible in the chat list, but part of
+                // the run history the Editor sees. The Writer's draft is
+                // ALSO shown as a visible assistant message, so a bad draft
+                // can be seen instead of guessed at. The user message stays
+                // the request exactly as typed. A Writer failure or refusal
+                // stops the run; an unreadable draft (after the retry) falls
+                // back to the Editor working alone, with a one-line notice;
+                // a Critic failure never blocks the run.
                 var dualQueuedPromptId: String? = null
                 var dualAttribution: String? = null
                 if (dualActive) {
-                    val (writerProvider, writerModelName, writerKey) = writerChoice
+                    val writerChoiceNow = writerChoice
                         ?: run { _state.update { it.copy(error = c.appContext.getString(R.string.ui_could_not_start_the_message)) }; return@launch }
-                    val writerOutcome = com.androidharness.app.agent.DualModelDecisions.decideWriterOutcome(runCatching {
-                        com.androidharness.app.agent.DualModelWriter.complete(
-                            writerProvider.copy(model = writerModelName), writerKey,
-                            com.androidharness.app.agent.DualModelPrompts.writerSystem(),
-                            com.androidharness.app.agent.DualModelPrompts.writerMessages(payload, c.sessions.messages(boundSession)),
-                            s0.maxOutputTokens)
-                    })
-                    when (writerOutcome) {
+                    val (writerProvider, writerModelName, writerKey) = writerChoiceNow
+                    val writerShort = com.androidharness.app.agent.DualModelDecisions.shortName(writerModelName)
+                    val writerRun = com.androidharness.app.agent.DualModelChain.runWriterWithRetry(
+                        system = com.androidharness.app.agent.DualModelPrompts.writerSystem(),
+                        messages = com.androidharness.app.agent.DualModelPrompts.writerMessages(payload, c.sessions.messages(boundSession)),
+                    ) { system, messages ->
+                        runCatching {
+                            com.androidharness.app.agent.DualModelWriter.complete(
+                                writerProvider.copy(model = writerModelName), writerKey,
+                                system, messages, s0.maxOutputTokens)
+                        }
+                    }
+                    when (val writerOutcome = writerRun.outcome) {
                         is com.androidharness.app.agent.DualModelWriterOutcome.Failed -> {
                             _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_writer_failed, writerOutcome.message)) }
                             return@launch
@@ -2095,20 +2130,76 @@ class ChatViewModel(
                             return@launch
                         }
                         com.androidharness.app.agent.DualModelWriterOutcome.Unparseable -> {
-                            _state.update { it.copy(modeToast = c.appContext.getString(R.string.ui_dual_model_draft_unparseable)) }
-                        }
-                        is com.androidharness.app.agent.DualModelWriterOutcome.Drafts -> {
                             val userMsgId = java.util.UUID.randomUUID().toString()
                             c.sessions.addMessage(boundSession, ChatMessage(role = Role.USER, text = payload,
                                 images = imageRefs, id = userMsgId))
+                            c.sessions.addMessage(boundSession, ChatMessage(role = Role.ASSISTANT,
+                                text = com.androidharness.app.agent.DualModelPrompts.writerRawVisibleText(
+                                    c.appContext.getString(R.string.ui_dual_model_draft_unreadable, writerShort),
+                                    writerRun.rawText)))
+                            dualQueuedPromptId = userMsgId
+                            _state.update { it.copy(modeToast = c.appContext.getString(R.string.ui_dual_model_draft_unparseable)) }
+                        }
+                        is com.androidharness.app.agent.DualModelWriterOutcome.Drafts -> {
+                            var finalDrafts = writerOutcome.drafts
+                            var criticShort: String? = null
+                            if (trioActive) {
+                                val criticChoiceNow = criticChoice
+                                    ?: run { _state.update { it.copy(error = c.appContext.getString(R.string.ui_could_not_start_the_message)) }; return@launch }
+                                val (criticProvider, criticModelName, criticKey) = criticChoiceNow
+                                val fileContents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    finalDrafts.associate { draft ->
+                                        draft.path to runCatching {
+                                            val node = runWorkspace.resolve(draft.path)
+                                            if (!node.exists || !node.isFile || node.isBinary()) ""
+                                            else node.readText().take(com.androidharness.app.agent.DualModelChain.MAX_CRITIC_FILE_CHARS)
+                                        }.getOrDefault("")
+                                    }.filterValues { it.isNotEmpty() }
+                                }
+                                val criticRun = com.androidharness.app.agent.DualModelChain.runCritic(
+                                    system = com.androidharness.app.agent.DualModelPrompts.criticSystem(),
+                                    messages = com.androidharness.app.agent.DualModelPrompts.criticMessages(payload, finalDrafts, fileContents),
+                                    originalDrafts = finalDrafts,
+                                ) { system, messages ->
+                                    runCatching {
+                                        com.androidharness.app.agent.DualModelWriter.complete(
+                                            criticProvider.copy(model = criticModelName), criticKey,
+                                            system, messages, s0.maxOutputTokens)
+                                    }
+                                }
+                                when (criticRun.outcome) {
+                                    com.androidharness.app.agent.DualModelCriticOutcome.Approved -> {
+                                        criticShort = com.androidharness.app.agent.DualModelDecisions.shortName(criticModelName)
+                                    }
+                                    is com.androidharness.app.agent.DualModelCriticOutcome.Corrected -> {
+                                        finalDrafts = criticRun.drafts
+                                        criticShort = com.androidharness.app.agent.DualModelDecisions.shortName(criticModelName)
+                                    }
+                                    com.androidharness.app.agent.DualModelCriticOutcome.Unusable -> {
+                                        _state.update { it.copy(modeToast = c.appContext.getString(R.string.ui_dual_model_critic_failed)) }
+                                    }
+                                }
+                            }
+                            val userMsgId = java.util.UUID.randomUUID().toString()
+                            c.sessions.addMessage(boundSession, ChatMessage(role = Role.USER, text = payload,
+                                images = imageRefs, id = userMsgId))
+                            c.sessions.addMessage(boundSession, ChatMessage(role = Role.ASSISTANT,
+                                text = com.androidharness.app.agent.DualModelPrompts.writerDraftVisibleText(
+                                    c.appContext.getString(R.string.ui_dual_model_draft_header, writerShort),
+                                    writerOutcome.drafts)))
                             c.sessions.addMessage(boundSession, ChatMessage(role = Role.SYSTEM,
                                 text = com.androidharness.app.agent.DualModelPrompts.editorInstruction(payload,
-                                    writerOutcome.drafts,
-                                    com.androidharness.app.agent.DualModelDecisions.shortName(writerModelName))))
+                                    finalDrafts, writerShort)))
                             dualQueuedPromptId = userMsgId
-                            dualAttribution = c.appContext.getString(R.string.ui_dual_model_attribution,
-                                com.androidharness.app.agent.DualModelDecisions.shortName(writerModelName),
-                                com.androidharness.app.agent.DualModelDecisions.shortName(resolved.model))
+                            dualAttribution = if (criticShort != null) {
+                                c.appContext.getString(R.string.ui_dual_model_attribution_trio,
+                                    writerShort, criticShort,
+                                    com.androidharness.app.agent.DualModelDecisions.shortName(resolved.model))
+                            } else {
+                                c.appContext.getString(R.string.ui_dual_model_attribution,
+                                    writerShort,
+                                    com.androidharness.app.agent.DualModelDecisions.shortName(resolved.model))
+                            }
                         }
                     }
                 }

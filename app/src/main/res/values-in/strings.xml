@@ -88,6 +88,14 @@
     <string name="ui_dual_model_draft_unparseable">Draft Penulis tidak bisa dibaca — Editor mengerjakan sendiri.</string>
     <string name="ui_dual_model_editor_failed">Editor gagal setelah 1 percobaan ulang: %1$s</string>
     <string name="ui_dual_model_editor_no_tools">Editor harus model yang bisa tool calling.</string>
+    <string name="settings_search_critic_model_title">Model Critic</string>
+    <string name="settings_search_critic_model_desc">Model &amp; penyedia · Pilih model yang memeriksa draft Penulis</string>
+    <string name="settings_dual_models_critic_title">Critic</string>
+    <string name="settings_dual_models_critic_subtitle">Critic memeriksa draft Penulis dengan isi file sebelum Editor menerapkannya.</string>
+    <string name="ui_dual_model_draft_header">Draft Penulis (%1$s):</string>
+    <string name="ui_dual_model_draft_unreadable">Draft Penulis (%1$s) tidak bisa dibaca — output mentah di bawah:</string>
+    <string name="ui_dual_model_critic_failed">Critic gagal — draft asli Penulis dipakai.</string>
+    <string name="ui_dual_model_attribution_trio">Ditulis oleh %1$s, dikritik oleh %2$s, diterapkan oleh %3$s</string>
     <string name="settings_search_permission_mode_title">"Mode izin default"</string>
     <string name="settings_search_permission_mode_desc">"Perilaku agen · Pilih perilaku persetujuan atau akses penuh"</string>
     <string name="settings_search_subagent_tools_title">"Alat tindakan agen pendamping"</string>

@@ -9,10 +9,11 @@ import com.androidharness.app.llm.StreamEvent
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The Writer side of a dual-model run: one plain completion with NO tools.
- * The same provider path the app's own agent uses, but with an empty tool
- * list, so a model without tool calling can still answer. Thinking is off:
- * a draft is bounded work and should stay cheap.
+ * A text-only role in a dual/trio run: one plain completion with NO tools.
+ * Used by the Writer (and by the Critic, which only reviews text). The same
+ * provider path the app's own agent uses, but with an empty tool list, so a
+ * model without tool calling can still answer. Thinking is off: a draft is
+ * bounded work and should stay cheap.
  *
  * [stream] is injectable so unit tests can feed a fake flow; production
  * passes [ProviderFactory] through. A [StreamEvent.Failure] or an empty

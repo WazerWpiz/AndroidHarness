@@ -100,6 +100,14 @@
     <string name="ui_dual_model_draft_unparseable">The Writer’s draft could not be read — the Editor is doing the task alone.</string>
     <string name="ui_dual_model_editor_failed">Editor failed after 1 retry: %1$s</string>
     <string name="ui_dual_model_editor_no_tools">The Editor must be a model with tool calling.</string>
+    <string name="settings_search_critic_model_title">Critic model</string>
+    <string name="settings_search_critic_model_desc">Models &amp; providers · Choose the model that reviews the Writer’s draft</string>
+    <string name="settings_dual_models_critic_title">Critic</string>
+    <string name="settings_dual_models_critic_subtitle">The Critic reviews the Writer’s draft against the files before the Editor applies it.</string>
+    <string name="ui_dual_model_draft_header">Writer draft (%1$s):</string>
+    <string name="ui_dual_model_draft_unreadable">Writer draft (%1$s) could not be read — raw output below:</string>
+    <string name="ui_dual_model_critic_failed">The Critic failed — the Writer’s original draft is used.</string>
+    <string name="ui_dual_model_attribution_trio">Written by %1$s, reviewed by %2$s, applied by %3$s</string>
     <string name="settings_search_permission_mode_title">默认权限模式</string>
     <string name="settings_search_permission_mode_desc">代理行为 · 选择逐次批准或完全访问</string>
     <string name="settings_search_subagent_tools_title">子代理操作工具</string>

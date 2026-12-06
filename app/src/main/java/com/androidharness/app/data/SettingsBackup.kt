@@ -53,6 +53,7 @@ object SettingsBackupPolicy {
         val execution = settings.executionProviderId?.let(keep) == true
         val writer = settings.writerProviderId?.let(keep) == true
         val editor = settings.editorProviderId?.let(keep) == true
+        val critic = settings.criticProviderId?.let(keep) == true
         val subagent = settings.subagentProviderId?.let(keep) == true
         val assistant = settings.assistantProviderId?.let(keep) == true
         return settings.copy(
@@ -67,6 +68,8 @@ object SettingsBackupPolicy {
             writerModel = settings.writerModel.takeIf { writer },
             editorProviderId = settings.editorProviderId.takeIf { editor },
             editorModel = settings.editorModel.takeIf { editor },
+            criticProviderId = settings.criticProviderId.takeIf { critic },
+            criticModel = settings.criticModel.takeIf { critic },
             subagentProviderId = settings.subagentProviderId.takeIf { subagent },
             subagentModel = settings.subagentModel.takeIf { subagent },
             assistantProviderId = settings.assistantProviderId.takeIf { assistant },
@@ -143,7 +146,7 @@ object SettingsBackupValidation {
         check(file.version in 1..SettingsBackupFile.VERSION, SettingsBackupProblem.VERSION)
         check(file.providers.size <= 100 && file.servers.size <= 100, SettingsBackupProblem.CONNECTION_COUNT)
         check(file.settings.disabledSkills.size <= 1000 && file.settings.disabledSkills.all { it.length <= 500 }, SettingsBackupProblem.SKILLS)
-        check(listOfNotNull(file.settings.activeModel, file.settings.planningModel, file.settings.executionModel, file.settings.writerModel, file.settings.editorModel).all { it.length <= 500 }, SettingsBackupProblem.MODEL_SELECTION)
+        check(listOfNotNull(file.settings.activeModel, file.settings.planningModel, file.settings.executionModel, file.settings.writerModel, file.settings.editorModel, file.settings.criticModel).all { it.length <= 500 }, SettingsBackupProblem.MODEL_SELECTION)
         check(file.settings.fallbackPolicy.valid(), SettingsBackupProblem.MODEL_SELECTION)
         // Voice provider ids are user-defined (custom endpoints exist), so these
         // are format checks rather than a fixed allow-list.
@@ -174,7 +177,7 @@ object SettingsBackupValidation {
         check(s.voiceEngine == "inbuilt" || s.voiceEngine.length in 1..200, SettingsBackupProblem.VOICE)
         check(s.ttsEngine == "system" || s.ttsEngine.length in 1..200, SettingsBackupProblem.VOICE)
         val ids = file.providers.map { it.config.id }.toSet() + HarnessProvider.ID
-        check(listOfNotNull(s.activeProviderId, s.planningProviderId, s.executionProviderId, s.writerProviderId, s.editorProviderId, s.subagentProviderId, s.assistantProviderId).all { it in ids }, SettingsBackupProblem.PROVIDER_REFERENCE)
+        check(listOfNotNull(s.activeProviderId, s.planningProviderId, s.executionProviderId, s.writerProviderId, s.editorProviderId, s.criticProviderId, s.subagentProviderId, s.assistantProviderId).all { it in ids }, SettingsBackupProblem.PROVIDER_REFERENCE)
         check(file.providerProxy.error() == null, SettingsBackupProblem.PROVIDER_CONTROLS)
         file.providers.forEach {
             check(it.keyPool?.error() == null && it.proxy.error() == null, SettingsBackupProblem.PROVIDER_CONTROLS)
@@ -317,6 +320,7 @@ class SettingsBackup(private val c: AppContainer) {
             activeProviderId = ids[s.activeProviderId],
             planningProviderId = ids[s.planningProviderId], executionProviderId = ids[s.executionProviderId],
             writerProviderId = ids[s.writerProviderId], editorProviderId = ids[s.editorProviderId],
+            criticProviderId = ids[s.criticProviderId],
             subagentProviderId = ids[s.subagentProviderId],
             assistantProviderId = ids[s.assistantProviderId],
             providerOrder = s.providerOrder.mapNotNull(ids::get),
