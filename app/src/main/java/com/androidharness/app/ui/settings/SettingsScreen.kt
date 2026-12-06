@@ -231,6 +231,7 @@ private fun SettingsScreenContent(
     var showAddWorkspace by remember { mutableStateOf(false) }
     var showChatAgents by rememberSaveable { mutableStateOf(false) }
     var startingChatAgent by remember { mutableStateOf(false) }
+    var startingTutor by remember { mutableStateOf(false) }
     if (showChatAgents) com.androidharness.app.ui.chat.components.ChatAgentsSheet(container,
         onDismiss = { showChatAgents = false }, onStart = { profile ->
             if (!startingChatAgent) {
@@ -256,6 +257,9 @@ private fun SettingsScreenContent(
     var learnCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var learnSavedOnly by rememberSaveable { mutableStateOf(false) }
     val learnState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var tutorLessonId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tutorLessonHistory by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val tutorState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val desktop = com.androidharness.app.ui.LocalDesktopLayout.current
     val page = pageName?.let { name -> SettingsPage.entries.firstOrNull { it.name == name } }
         ?: if (desktop) SettingsPage.APPEARANCE else null
@@ -283,6 +287,10 @@ private fun SettingsScreenContent(
             page == SettingsPage.LEARN && learnLessonId != null -> {
                 learnLessonId = learnLessonHistory.lastOrNull()
                 learnLessonHistory = learnLessonHistory.dropLast(1)
+            }
+            page == SettingsPage.TUTOR && tutorLessonId != null -> {
+                tutorLessonId = tutorLessonHistory.lastOrNull()
+                tutorLessonHistory = tutorLessonHistory.dropLast(1)
             }
             pageHistory.isNotEmpty() -> { pageName = pageHistory.last(); pageHistory = pageHistory.dropLast(1); highlight = null }
             customReturn.isNotEmpty() -> { customPath = customReturn; customReturn = emptyList(); if (!desktop) pageName = null }
@@ -315,7 +323,7 @@ private fun SettingsScreenContent(
             else -> {
                 customPath = emptyList(); customReturn = emptyList()
                 val current = pageName
-                if (desktop && page != SettingsPage.LEARN && !(page == SettingsPage.CODING && destination in settingsCodingPages)) pageHistory = emptyList()
+                if (desktop && page != SettingsPage.LEARN && page != SettingsPage.TUTOR && !(page == SettingsPage.CODING && destination in settingsCodingPages)) pageHistory = emptyList()
                 else if (current != null && current != destination.name) pageHistory = pageHistory + current
                 pageName = destination.name
             }
@@ -441,7 +449,7 @@ private fun SettingsScreenContent(
             )
         } else {
             key(page) {
-                val lazyPage = page == SettingsPage.LEARN || page == SettingsPage.LOCAL_MODELS || page == SettingsPage.CONFIGURATION || page == SettingsPage.PLUGINS
+                val lazyPage = page == SettingsPage.LEARN || page == SettingsPage.TUTOR || page == SettingsPage.LOCAL_MODELS || page == SettingsPage.CONFIGURATION || page == SettingsPage.PLUGINS
                 val pageScroll = rememberScrollState()
                 val scroller = remember(pageScroll) { SettingsScroller(pageScroll) }
                 val reveal = remember(highlight) { settingsRevealFor(highlight) }
@@ -449,10 +457,10 @@ private fun SettingsScreenContent(
                     Column(
                         modifier = (if (lazyPage) Modifier.motionBlur() else Modifier.motionBlur(pageScroll)).then(if (desktop) Modifier.widthIn(max = 880.dp) else Modifier)
                             .fillMaxSize().then(if (lazyPage) Modifier else Modifier.onGloballyPositioned { scroller.viewport = it }.verticalScroll(pageScroll))
-                            .then(if (page == SettingsPage.LEARN) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 16.dp)),
+                            .then(if (page == SettingsPage.LEARN || page == SettingsPage.TUTOR) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 16.dp)),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        if (page != SettingsPage.LEARN && page != SettingsPage.LOCAL_MODELS && page != SettingsPage.CONFIGURATION && page != SettingsPage.PLUGINS && page != SettingsPage.AGENT && page != SettingsPage.TELEGRAM && page != SettingsPage.STORAGE && page != SettingsPage.ENVIRONMENT) SettingsPageIntro(page)
+                        if (page != SettingsPage.LEARN && page != SettingsPage.TUTOR && page != SettingsPage.LOCAL_MODELS && page != SettingsPage.CONFIGURATION && page != SettingsPage.PLUGINS && page != SettingsPage.AGENT && page != SettingsPage.TELEGRAM && page != SettingsPage.STORAGE && page != SettingsPage.ENVIRONMENT) SettingsPageIntro(page)
                     when (page) {
                         SettingsPage.LEARN -> learnState.SaveableStateProvider("guide") { com.androidharness.app.ui.learn.LearnSection(
                             lessonId = learnLessonId, query = learnQuery, category = learnCategory, savedOnly = learnSavedOnly,
@@ -464,6 +472,28 @@ private fun SettingsScreenContent(
                                 learnLessonId = id
                             },
                             onOpenSettings = { openPage(it) }, onOpenDestination = onOpenLearnDestination,
+                        ) }
+                        SettingsPage.TUTOR -> tutorState.SaveableStateProvider("tutor") { com.androidharness.app.ui.tutor.TutorSection(
+                            lessonId = tutorLessonId,
+                            onLesson = { id ->
+                                if (id == null) tutorLessonHistory = emptyList()
+                                else tutorLessonId?.takeIf { it != id }?.let { tutorLessonHistory = tutorLessonHistory + it }
+                                tutorLessonId = id
+                            },
+                            onStartTutor = { lesson ->
+                                if (!startingTutor) {
+                                    startingTutor = true
+                                    scope.launch {
+                                        try {
+                                            val progress = com.androidharness.app.ui.tutor.loadTutorProgress(uiContext)
+                                            val id = com.androidharness.app.ui.tutor.startTutorChat(container, lesson, progress)
+                                            container.pendingSessionId.emit(id)
+                                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                        catch (e: Exception) { android.widget.Toast.makeText(uiContext, e.message, android.widget.Toast.LENGTH_LONG).show() }
+                                        finally { startingTutor = false }
+                                    }
+                                }
+                            },
                         ) }
                         SettingsPage.LANGUAGE -> LanguageSection()
                         SettingsPage.ASSISTANT -> AssistantSetupSection(
@@ -630,7 +660,7 @@ private fun SettingsScreenContent(
                         SettingsPage.ABOUT -> AboutSection(container)
                         SettingsPage.SKILLS, SettingsPage.USAGE, SettingsPage.SETUP -> Unit
                     }
-                        if (page != SettingsPage.LEARN && page != SettingsPage.LOCAL_MODELS) Spacer(Modifier.height(16.dp))
+                        if (page != SettingsPage.LEARN && page != SettingsPage.TUTOR && page != SettingsPage.LOCAL_MODELS) Spacer(Modifier.height(16.dp))
                     }
                 }
             }

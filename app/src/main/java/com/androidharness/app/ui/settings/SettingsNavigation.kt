@@ -29,6 +29,10 @@ internal enum class SettingsPage(
         R.string.learn_title, R.string.learn_description, R.string.learn_group,
         "learn tutorial guide help study getting started how to android harness features instructions",
     ),
+    TUTOR(
+        R.string.tutor_title, R.string.tutor_description, R.string.learn_group,
+        "tutor teacher personal tutor learn coding lessons quiz study beginner guru privat belajar",
+    ),
     ASSISTANT(
         R.string.assistant_settings_title,
         R.string.assistant_settings_page_desc,
@@ -309,7 +313,7 @@ internal data class SettingsSearchEntry(
  * data and help pages, which most people open rarely.
  */
 internal val settingsHomePages = listOf(
-    SettingsPage.LEARN,
+    SettingsPage.LEARN, SettingsPage.TUTOR,
     SettingsPage.ASSISTANT,
     SettingsPage.MODELS, SettingsPage.CONNECTED_ACCOUNTS, SettingsPage.LOCAL_MODELS, SettingsPage.NINE_ROUTER,
     SettingsPage.CHAT_OPTIONS, SettingsPage.CODING, SettingsPage.MEMORY, SettingsPage.VOICE, SettingsPage.LIVE_MODE,
@@ -435,6 +439,7 @@ internal fun matchingSettingsPages(query: String, text: (Int) -> String): List<S
 
 internal fun settingsDeepLink(target: String): SettingsPage? = when (target) {
     "learn" -> SettingsPage.LEARN
+    "tutor" -> SettingsPage.TUTOR
     "assistant" -> SettingsPage.ASSISTANT
     "chat-agents" -> SettingsPage.CHAT_OPTIONS
     "sync" -> SettingsPage.SYNC

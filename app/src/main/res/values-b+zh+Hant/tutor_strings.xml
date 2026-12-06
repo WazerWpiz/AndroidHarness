@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tutor_title">Personal Tutor</string>
+    <string name="tutor_description">Learn coding step by step with a patient private tutor, in your language.</string>
+    <string name="tutor_entry_hint">Your private coding tutor</string>
+    <string name="tutor_hero_title">Learn coding, one small step at a time.</string>
+    <string name="tutor_hero_body">Your tutor explains everything in simple words, checks that you understand, and celebrates your progress. Quizzes are gentle: pass with 2 out of 3 correct answers.</string>
+    <string name="tutor_offline">Available offline</string>
+    <string name="tutor_progress">%1$d of %2$d lessons done</string>
+    <string name="tutor_level">Level %1$d</string>
+    <string name="tutor_all_done">All lessons done — well done!</string>
+    <string name="tutor_weak">Needs more practice: %1$s</string>
+    <string name="tutor_weak_none">No weak topics yet</string>
+    <string name="tutor_start">Start with the Tutor</string>
+    <string name="tutor_start_lesson">Start this lesson with the Tutor</string>
+    <string name="tutor_steps">Steps</string>
+    <string name="tutor_example">A tiny example</string>
+    <string name="tutor_copy_example">Copy example</string>
+    <string name="tutor_copied">Example copied</string>
+    <string name="tutor_outcome">What you will be able to do</string>
+    <string name="tutor_quiz_title">Quiz result</string>
+    <string name="tutor_quiz_question">How many quiz answers did you get right?</string>
+    <string name="tutor_quiz_passed">Passed — well done!</string>
+    <string name="tutor_quiz_retry">Not yet — the Tutor will teach this step again, smaller.</string>
+    <string name="tutor_quiz_note">Scores are reported by you after the quiz in chat — this is practice, not an exam.</string>
+    <string name="tutor_next">Next lesson</string>
+    <string name="tutor_back">All lessons</string>
+    <string name="tutor_completed_label">Done</string>
+    <string name="tutor_prerequisite">Finish “%1$s” first</string>
+    <string name="tutor_load_failed">The tutor lessons couldn’t be opened. Close Settings and try again.</string>
+</resources>

@@ -62,7 +62,7 @@ internal fun SettingsHome(
     val results = remember(query, index) { index.search(query) }
     val sections = remember(query, customSections) { customSections.filter { it.name.contains(query.trim(), ignoreCase = true) } }
     val groups = remember(results, query) {
-        settingsDisplayGroups(results.filterNot { query.isBlank() && it.page == SettingsPage.LEARN }).entries.toList()
+        settingsDisplayGroups(results.filterNot { query.isBlank() && (it.page == SettingsPage.LEARN || it.page == SettingsPage.TUTOR) }).entries.toList()
     }
     LazyColumn(
         modifier.motionBlur(state),
@@ -72,6 +72,9 @@ internal fun SettingsHome(
     ) {
         if (query.isBlank()) item(key = "learn") {
             com.androidharness.app.ui.learn.LearnEntryCard(onClick = { onOpen(SettingsPage.LEARN, null) }, modifier = Modifier.settingsEntrance(0))
+        }
+        if (query.isBlank()) item(key = "tutor") {
+            com.androidharness.app.ui.tutor.TutorEntryCard(onClick = { onOpen(SettingsPage.TUTOR, null) }, modifier = Modifier.settingsEntrance(0))
         }
         item(key = "search") {
             OutlinedTextField(
@@ -179,6 +182,9 @@ internal fun DesktopSettingsNavigation(
             com.androidharness.app.ui.learn.LearnEntryCard(
                 onClick = { onOpen(SettingsPage.LEARN, null) }, compact = true, modifier = Modifier.padding(12.dp),
             )
+            com.androidharness.app.ui.tutor.TutorEntryCard(
+                onClick = { onOpen(SettingsPage.TUTOR, null) }, compact = true, modifier = Modifier.padding(12.dp),
+            )
             OutlinedTextField(query, onQueryChange, singleLine = true,
                 placeholder = { Text(stringResource(R.string.settings_search_placeholder), style = MaterialTheme.typography.bodySmall) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
@@ -207,7 +213,7 @@ internal fun DesktopSettingsNavigation(
                 }
                 if (results.isEmpty() && sections.isEmpty()) item { Text(stringResource(R.string.settings_search_empty_title), Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
-                settingsDisplayGroups(results.filterNot { query.isBlank() && it.page == SettingsPage.LEARN }).forEach { (group, entries) ->
+                settingsDisplayGroups(results.filterNot { query.isBlank() && (it.page == SettingsPage.LEARN || it.page == SettingsPage.TUTOR) }).forEach { (group, entries) ->
                     if (entries.size > 1) item(key = "group:$group") {
                         Text(stringResource(group), Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp).semantics { heading() },
                             style = MaterialTheme.typography.labelMediumEmphasized, color = scheme.primary)
@@ -276,6 +282,7 @@ internal fun SettingsPanel(modifier: Modifier = Modifier, content: @Composable C
 
 internal fun settingsIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.LEARN -> Icons.Rounded.AutoStories
+    SettingsPage.TUTOR -> Icons.Rounded.School
     SettingsPage.ASSISTANT -> Icons.Rounded.TouchApp
     SettingsPage.LANGUAGE -> Icons.Rounded.Translate
     SettingsPage.CHAT_OPTIONS -> Icons.Rounded.ChatBubbleOutline

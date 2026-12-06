@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tutor_title">Guru Privat</string>
+    <string name="tutor_description">Belajar coding langkah demi langkah dengan guru privat yang sabar, dalam bahasamu.</string>
+    <string name="tutor_entry_hint">Guru privat codingmu</string>
+    <string name="tutor_hero_title">Belajar coding, satu langkah kecil demi satu langkah.</string>
+    <string name="tutor_hero_body">Tutormu menjelaskan semuanya dengan kata-kata sederhana, memastikan kamu mengerti, dan merayakan kemajuanmu. Kuisnya ringan: lulus dengan 2 dari 3 jawaban benar.</string>
+    <string name="tutor_offline">Bisa dipakai offline</string>
+    <string name="tutor_progress">%1$d dari %2$d pelajaran selesai</string>
+    <string name="tutor_level">Level %1$d</string>
+    <string name="tutor_all_done">Semua pelajaran selesai — hebat!</string>
+    <string name="tutor_weak">Perlu latihan lagi: %1$s</string>
+    <string name="tutor_weak_none">Belum ada topik yang lemah</string>
+    <string name="tutor_start">Mulai dengan Tutor</string>
+    <string name="tutor_start_lesson">Mulai pelajaran ini dengan Tutor</string>
+    <string name="tutor_steps">Langkah-langkah</string>
+    <string name="tutor_example">Contoh kecil</string>
+    <string name="tutor_copy_example">Salin contoh</string>
+    <string name="tutor_copied">Contoh disalin</string>
+    <string name="tutor_outcome">Yang akan kamu bisa</string>
+    <string name="tutor_quiz_title">Hasil kuis</string>
+    <string name="tutor_quiz_question">Berapa jawaban kuis yang benar?</string>
+    <string name="tutor_quiz_passed">Lulus — hebat!</string>
+    <string name="tutor_quiz_retry">Belum dulu — Tutor akan mengajari langkah ini lagi, lebih kecil.</string>
+    <string name="tutor_quiz_note">Skor kamu laporkan sendiri setelah kuis di chat — ini latihan, bukan ujian.</string>
+    <string name="tutor_next">Pelajaran berikutnya</string>
+    <string name="tutor_back">Semua pelajaran</string>
+    <string name="tutor_completed_label">Selesai</string>
+    <string name="tutor_prerequisite">Selesaikan “%1$s” dulu</string>
+    <string name="tutor_load_failed">Pelajaran Tutor tidak bisa dibuka. Tutup Pengaturan dan coba lagi.</string>
+</resources>
