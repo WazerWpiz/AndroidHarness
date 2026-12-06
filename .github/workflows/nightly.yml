@@ -1,10 +1,11 @@
-name: Debug build
+name: Release build
 
-# Builds the debug APK on every push to main (app/ changes), nightly at
+# Builds the release APK on every push to main (app/ changes), nightly at
 # 02:00 UTC, or on demand from the Actions tab. The APK is uploaded as a
-# workflow artifact (Actions tab, kept 30 days). After the unit tests pass,
-# the release APK (R8 minify + shrinkResources) is built the same way and
-# uploaded as a separate artifact — same signing key, no ABI split.
+# workflow artifact (Actions tab, kept 30 days). Release only: no debug APK
+# is built, so each run produces a single APK artifact (plus the compliance
+# report). The unit tests still run on the debug variant first; the release
+# APK (R8 minify + shrinkResources) is built only after they pass.
 
 on:
   schedule:
@@ -90,45 +91,13 @@ jobs:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Stamp APK with date + commit
-        id: apk
-        run: |
-          STAMP=$(date -u +%Y%m%d-%H%M)
-          SHA=$(git rev-parse --short HEAD)
-          NAME="AndroidHarness-${STAMP}-${SHA}-debug.apk"
-          mkdir dist && cp app/build/outputs/apk/debug/app-debug.apk "dist/${NAME}"
-          cp app/build/outputs/gpuRuntime/debug/*.gz dist/
-          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
-
-      - name: Publish matching optional GPU packages
-        env:
-          GH_TOKEN: ${{ secrets.GPU_RUNTIME_PUBLISH_TOKEN }}
-        run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo 'GPU packages are included in the build artifact. Publish them from AH-GPU-Runtime, or configure GPU_RUNTIME_PUBLISH_TOKEN for automatic cross-repository uploads.'
-            exit 0
-          fi
-          if ! gh release view 1 --repo Sanuu7/AH-GPU-Runtime >/dev/null 2>&1; then
-            gh release create 1 --repo Sanuu7/AH-GPU-Runtime --title 'Optional local GPU runtime' --notes 'Verified GPU packages downloaded by AndroidHarness when requested.' --latest=false
-          fi
-          gh release upload 1 --repo Sanuu7/AH-GPU-Runtime app/build/outputs/gpuRuntime/debug/*.gz --clobber
-
-      - name: Upload artifact (Actions tab, kept 30 days)
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.apk.outputs.name }}
-          path: dist/*
-          retention-days: 30
-
       # Release APK: same code, R8 minify + shrinkResources (see the release
       # build type in app/build.gradle.kts). Built only after the unit tests
-      # pass, like the debug APK above. Same stable debug keystore, so the
-      # signature matches; no ABI split, no applicationId change. The release
-      # APK has no ".debug" suffix, so it installs as a separate app, not as
-      # an update over the debug APK.
+      # pass. Same stable debug keystore, so the signature matches; no ABI
+      # split, no applicationId change. The release APK has no ".debug"
+      # suffix, so it installs as a separate app, not as an update over the
+      # debug APK. The release artifact also carries the matching optional
+      # GPU packages (gpuRuntime/release/*.gz).
       - name: Build release APK
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
