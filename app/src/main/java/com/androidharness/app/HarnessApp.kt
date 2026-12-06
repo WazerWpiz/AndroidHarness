@@ -167,6 +167,8 @@ class AppContainer(val appContext: Context) {
     /** Reads assistant replies with Android TTS or the selected voice provider. */
     val tts = com.androidharness.app.data.audio.TtsController(appContext, settings, keys, voiceProviders, edgeVoices, edgeVersion)
     internal val editorScope = kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** Live pair-coding: open editor buffers (session + path), for agent edits that land on screen. */
+    val livePairBuffers = com.androidharness.app.agent.LivePairBufferRegistry()
     internal val editorDrafts = com.androidharness.app.ui.files.EditorDraftStore(
         java.io.File(appContext.noBackupFilesDir, "editor-drafts"), editorScope)
     internal val editorTabs = com.androidharness.app.ui.files.EditorTabsStore(
@@ -379,6 +381,7 @@ class AppContainer(val appContext: Context) {
         // Declared below; resolved on each call, after construction.
         evolve = evolveHost,
         deviceControl = deviceControlHost,
+        livePairBuffers = livePairBuffers,
         automations = com.androidharness.app.tools.AutomationToolHost(
             target = { sid ->
                 val session = sessions.session(sid)
@@ -467,6 +470,7 @@ class AppContainer(val appContext: Context) {
         imageText = imageText,
         imageTextEnabled = { settings.settings.first().readImageText },
         evolveHost = { evolveHost },
+        livePairBuffers = livePairBuffers,
     )
     val runManager = com.androidharness.app.agent.RunManager(
         context = appContext,

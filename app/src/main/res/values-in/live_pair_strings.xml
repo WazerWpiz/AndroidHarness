@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_pair_agent">Agen</string>
+    <string name="live_pair_stop">Berhenti</string>
+    <string name="live_pair_what_is_this">Ini apa?</string>
+    <string name="live_pair_line">Baris %1$d</string>
+    <string name="live_pair_agent_editing">Agen sedang mengubah file ini</string>
+</resources>

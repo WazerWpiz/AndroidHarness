@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,10 +66,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.androidharness.app.AppContainer
+import com.androidharness.app.agent.CodeDraftStage
+import com.androidharness.app.agent.cannedExplanation
 import com.androidharness.app.core.Diff
 import com.androidharness.app.ui.common.AppHeader
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -81,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import com.androidharness.app.ui.common.Button
 import com.androidharness.app.ui.common.IconButton
 import com.androidharness.app.ui.common.OutlinedButton
@@ -145,6 +150,24 @@ internal fun CodeEditorScreen(
     val lastSavedText = buffer.saved
     val decoded = buffer.decoded
 
+    // ---- live pair-coding state ----
+    var liveState by remember(sessionId) { mutableStateOf<com.androidharness.app.agent.RunManager.LiveRunState?>(null) }
+    LaunchedEffect(sessionId) {
+        val sid = sessionId ?: return@LaunchedEffect
+        container.runManager.live(sid).collect { liveState = it }
+    }
+    // Register this buffer so the agent's edits land here while the file is open.
+    androidx.compose.runtime.DisposableEffect(sessionId, path, buffer) {
+        val sid = sessionId
+        if (sid != null) container.livePairBuffers.register(sid, path, buffer)
+        onDispose { if (sid != null) container.livePairBuffers.unregister(sid, path) }
+    }
+    val activeDraft = liveState?.codeDrafts?.values?.firstOrNull { draft ->
+        (draft.stage == CodeDraftStage.GENERATING || draft.stage == CodeDraftStage.READY || draft.stage == CodeDraftStage.WRITING) &&
+            (draft.files.any { matchesOpenFile(it.path, path) } || draft.cursor?.forOpenFile(path) != null)
+    }
+    val agentCursor = liveState?.agentCursor?.forOpenFile(path)
+
     LaunchedEffect(path, fs) {
         if (fs == null) return@LaunchedEffect
         if (buffer.text.value != null && buffer.dirty.value) {
@@ -205,6 +228,12 @@ internal fun CodeEditorScreen(
     var selection by remember(path) { mutableStateOf<SelectedCode?>(null) }
     var selectedLength by remember(path) { mutableIntStateOf(0) }
     var editorRef by remember(draftKey) { mutableStateOf<CodeEditor?>(null) }
+    /** 1-based line the user tapped (no selection), for the "Ini apa?" chip; null when none. */
+    var tappedLine by remember(path) { mutableStateOf<Int?>(null) }
+    /** Agent caret geometry in view pixels; null when the agent is not working in this file. */
+    var agentCaret by remember { mutableStateOf<AgentCaretGeometry?>(null) }
+    /** Scroll offsets as Compose state, so the caret overlay follows scrolling. */
+    var editorScroll by remember { mutableStateOf(0 to 0) }
     var editRevision by remember(buffer) { mutableIntStateOf(0) }
     var completionRevision by remember(buffer) { mutableIntStateOf(0) }
     var completionAt by remember(buffer) { mutableIntStateOf(0) }
@@ -572,6 +601,20 @@ internal fun CodeEditorScreen(
                             }) { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(uiContext.getString(R.string.ui_ask_agent)) }
                         }
                     }
+                    if (activeDraft != null) {
+                        LivePairStrip(
+                            explanation = activeDraft.explanation ?: activeDraft.cannedExplanation(),
+                            running = liveState?.running == true,
+                            onStop = { sessionId?.let { container.runManager.stop(it) } },
+                        )
+                    } else if (tappedLine != null && selectedLength == 0 && selection == null) {
+                        LineAskChip(line = tappedLine!!) {
+                            val ed = editorRef ?: return@LineAskChip
+                            val fullText = ed.text.toString()
+                            val range = tappedLine?.let { lineRange(fullText, it) } ?: return@LineAskChip
+                            selection = SelectedCode.capture(path, fullText, range.first, range.last + 1, dirty)
+                        }
+                    }
                     // The editor stays composed under the preview so undo history,
                     // selection and scroll survive switching between the two views.
                     Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -636,6 +679,7 @@ internal fun CodeEditorScreen(
                                                 io.github.rosemoe.sora.event.ContentChangeEvent::class.java,
                                             ) { event, _ ->
                                                 editRevision++
+                                                tappedLine = null
                                                 buffer.document = text
                                                 buffer.text.value = text.toString()
                                                 dirty = buffer.text.value != lastSavedText.value
@@ -651,9 +695,15 @@ internal fun CodeEditorScreen(
                                                 selectedLength = cursor.right - cursor.left
                                                 buffer.selectionStart = cursor.left
                                                 buffer.selectionEnd = cursor.right
+                                                // Tap-to-ask: a bare tap (no selection) on a
+                                                // non-blank line offers "Ini apa?" for that line.
+                                                tappedLine = if (cursor.left == cursor.right && hasFocus() &&
+                                                    cursor.leftLine < text.lineCount &&
+                                                    text.getLineString(cursor.leftLine).isNotBlank()) cursor.leftLine + 1 else null
                                             }
                                             subscribeEvent(io.github.rosemoe.sora.event.ScrollEvent::class.java) { _, _ ->
                                                 buffer.offsetX = offsetX; buffer.offsetY = offsetY
+                                                editorScroll = offsetX to offsetY
                                             }
                                             editorRef = this
                                         }
@@ -672,6 +722,13 @@ internal fun CodeEditorScreen(
                             }
                         }
                         if (previewing) MarkdownFilePreview(buffer.text.value.orEmpty(), previewScroll)
+                        // Live pair-coding: the agent's caret over the code, from the
+                        // editor view's own char offsets minus the scroll position.
+                        if (!previewing) agentCaret?.takeIf { it.visible }?.let { caret ->
+                            Box(Modifier.offset { IntOffset(caret.xPx.roundToInt(), caret.yPx.roundToInt()) }) {
+                                LivePairCaret(caret.rowHeightPx)
+                            }
+                        }
                     }
 
                     if (searchOpen) {
@@ -700,6 +757,20 @@ internal fun CodeEditorScreen(
                             ed.setSelection(target, column)
                             ed.ensurePositionVisible(target, column)
                         }
+                    }
+
+                    // Reposition the agent caret whenever its anchor, the content, or the scroll moves.
+                    LaunchedEffect(agentCursor, editRevision, editorScroll, editorRef, previewing) {
+                        val ed = editorRef
+                        val cursor = agentCursor
+                        if (ed == null || cursor == null || previewing) { agentCaret = null; return@LaunchedEffect }
+                        val line = cursor.line - 1
+                        if (line < 0 || line >= ed.text.lineCount) { agentCaret = null; return@LaunchedEffect }
+                        val column = (cursor.column - 1).coerceIn(0, ed.text.getColumnCount(line))
+                        val x = ed.getCharOffsetX(line, column) - ed.offsetX
+                        val y = ed.getCharOffsetY(line, column) - ed.offsetY
+                        agentCaret = AgentCaretGeometry(x, y, ed.rowHeight,
+                            x >= -8 && x <= ed.width && y >= -ed.rowHeight && y <= ed.height)
                     }
                 }
             }

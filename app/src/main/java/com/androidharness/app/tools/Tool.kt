@@ -106,15 +106,17 @@ class ToolRegistry(private val tools: List<Tool>) {
             plugins: com.androidharness.app.plugins.PluginManager? = null,
             evolve: com.androidharness.app.evolve.EvolveHost? = null,
             deviceControl: com.androidharness.app.devicecontrol.DeviceControlHost? = null,
+            /** Open editor buffers, so file edits land live in the editor when the file is on screen. */
+            livePairBuffers: com.androidharness.app.agent.LivePairBufferRegistry? = null,
         ): ToolRegistry {
             val baseTools = mutableListOf<Tool>(
                 ListDirTool(),
                 ReadFileTool(),
                 FileInfoTool(),
-                WriteFileTool(),
-                EditFileTool(),
-                MultiEditTool(),
-                ApplyPatchTool(),
+                WriteFileTool(livePairBuffers),
+                EditFileTool(livePairBuffers),
+                MultiEditTool(livePairBuffers),
+                ApplyPatchTool(livePairBuffers),
                 SearchFilesTool(),
                 GrepTool(),
                 ShellTool(linuxEnv, shellRouter),

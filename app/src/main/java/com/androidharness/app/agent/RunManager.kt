@@ -91,6 +91,8 @@ class RunManager(
         val lastCommittedId: String? = null,
         val runningCalls: List<ToolCallData> = emptyList(),
         val codeDrafts: Map<String, LiveCodeDraft> = emptyMap(),
+        /** The agent's current edit anchor (file + line/column) while a code draft is active. */
+        val agentCursor: AgentCursor? = null,
         val packageProgress: Map<String, com.androidharness.app.data.env.PackageInstallStatus> = emptyMap(),
         val pendingApproval: ApprovalRequest? = null,
         val pendingQuestion: QuestionRequest? = null,
@@ -393,6 +395,26 @@ class RunManager(
     }
 
     fun live(sessionId: String): StateFlow<LiveRunState> = stateOf(sessionId)
+
+    /** The agent's edit anchor follows the latest still-active code draft. */
+    private fun Map<String, LiveCodeDraft>.activeAgentCursor(): AgentCursor? =
+        values.lastOrNull {
+            it.stage == CodeDraftStage.GENERATING || it.stage == CodeDraftStage.READY || it.stage == CodeDraftStage.WRITING
+        }?.cursor
+
+    /** Fill a draft's explanation from the assistant's own sentence, else the canned line. */
+    private fun enrichDraft(draft: LiveCodeDraft, sessionId: String): LiveCodeDraft {
+        if (draft.explanation != null) return draft
+        val sentence = lastExplanationSentence(assistantTextSoFar(sessionId))
+        return draft.copy(explanation = sentence ?: draft.cannedExplanation())
+    }
+
+    /** Assistant text streamed so far in this message: published part plus the unflushed buffer. */
+    private fun assistantTextSoFar(sessionId: String): String {
+        val buf = buffer(sessionId)
+        val pending = if (buf == null) "" else synchronized(buf) { buf.text.toString() }
+        return (stateOf(sessionId).value.streamingText ?: "") + pending
+    }
 
     fun isRunning(sessionId: String?): Boolean =
         sessionId != null && synchronized(lock) { jobs[sessionId]?.isActive == true }
@@ -927,18 +949,21 @@ class RunManager(
                 val msg = event.message.copy(turnId = turnId, id = id)
                 sessions.addMessage(sessionId, msg, turnId)
                 live.update {
+                    val drafts = it.codeDrafts.filterValues { draft -> draft.stage != CodeDraftStage.GENERATING }
                     it.copy(
                         streamingText = null, streamingThinking = null,
                         liveMessageId = null, lastCommittedId = id,
                         thinkingTiming = ThinkingTiming(), reasoningTokens = null,
-                        codeDrafts = it.codeDrafts.filterValues { draft -> draft.stage != CodeDraftStage.GENERATING },
+                        codeDrafts = drafts,
+                        agentCursor = drafts.activeAgentCursor(),
                     )
                 }
             }
 
             is AgentEvent.CodeDraft -> live.update { st ->
                 val current = st.codeDrafts.filterValues { it.stage != CodeDraftStage.SAVED && it.stage != CodeDraftStage.FAILED }
-                st.copy(codeDrafts = (current + (event.draft.id to event.draft)).entries.toList().takeLast(8).associate { it.toPair() },
+                val drafts = (current + (event.draft.id to enrichDraft(event.draft, sessionId))).entries.toList().takeLast(8).associate { it.toPair() }
+                st.copy(codeDrafts = drafts, agentCursor = drafts.activeAgentCursor(),
                     thinkingTiming = st.thinkingTiming.stop(ThinkingTiming.now()), retryStatus = null)
             }
             AgentEvent.DraftDiscarded -> {
@@ -954,19 +979,21 @@ class RunManager(
                 lingerJobs.remove(sessionId)?.cancel()
                 // A large batch may have evicted this preview. Bring the active file to the end,
                 // where a chat following live work can see it, even for one-shot tool responses.
-                val preview = live.value.codeDrafts[event.call.id] ?: LiveCodePreview.build(
+                val preview = (live.value.codeDrafts[event.call.id] ?: LiveCodePreview.build(
                     event.call.id, event.call.name, event.call.argumentsJson, complete = true,
                 )?.copy(comparisonAvailable = event.call.name != "write_file",
                     responseOutputTokens = live.value.codeDrafts.values.firstOrNull {
                         it.stage != CodeDraftStage.SAVED && it.stage != CodeDraftStage.FAILED
-                    }?.responseOutputTokens)
+                    }?.responseOutputTokens))?.let { enrichDraft(it, sessionId) }
                 live.update {
+                    val drafts = if (preview == null) it.codeDrafts else
+                        it.codeDrafts.filterValues { draft -> draft.stage != CodeDraftStage.SAVED && draft.stage != CodeDraftStage.FAILED } - event.call.id +
+                            (event.call.id to preview.copy(stage = CodeDraftStage.WRITING))
                     it.copy(
                         runningCalls = it.runningCalls + event.call,
                         currentToolAction = describeToolCall(event.call),
-                        codeDrafts = if (preview == null) it.codeDrafts else
-                            it.codeDrafts.filterValues { draft -> draft.stage != CodeDraftStage.SAVED && draft.stage != CodeDraftStage.FAILED } - event.call.id +
-                                (event.call.id to preview.copy(stage = CodeDraftStage.WRITING)),
+                        codeDrafts = drafts,
+                        agentCursor = drafts.activeAgentCursor(),
                     )
                 }
             }
@@ -1023,14 +1050,16 @@ class RunManager(
             is AgentEvent.ToolFinished -> {
                 val remaining = live.value.runningCalls.filterNot { c -> c.id == event.callId }
                 live.update {
+                    val drafts = it.codeDrafts.mapValues { (id, draft) ->
+                        if (id == event.callId) draft.copy(stage = if (event.result.ok) CodeDraftStage.SAVED else CodeDraftStage.FAILED) else draft
+                    }
                     it.copy(
                         runningCalls = remaining,
                         packageProgress = it.packageProgress - event.callId,
                         pendingApproval = null,
                         subagentSteps = it.subagentSteps - event.callId,
-                        codeDrafts = it.codeDrafts.mapValues { (id, draft) ->
-                            if (id == event.callId) draft.copy(stage = if (event.result.ok) CodeDraftStage.SAVED else CodeDraftStage.FAILED) else draft
-                        },
+                        codeDrafts = drafts,
+                        agentCursor = drafts.activeAgentCursor(),
                     )
                 }
                 if (remaining.isEmpty()) {

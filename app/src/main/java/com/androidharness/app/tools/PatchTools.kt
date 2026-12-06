@@ -1,5 +1,8 @@
 package com.androidharness.app.tools
 
+import com.androidharness.app.agent.LiveEditApplier
+import com.androidharness.app.agent.LiveEditOutcome
+import com.androidharness.app.agent.LivePairBufferRegistry
 import com.androidharness.app.workspace.readUtf8ForEdit
 
 import com.androidharness.app.core.splitLines
@@ -12,7 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Apply several string replacements to one file in a single write. */
-class MultiEditTool : Tool {
+class MultiEditTool(private val livePair: LivePairBufferRegistry? = null) : Tool {
     override val name = "multi_edit"
     override val description =
         "Apply multiple edits to one file atomically. Each edit is a string replacement " +
@@ -47,7 +50,10 @@ class MultiEditTool : Tool {
             val file = ctx.workspace.resolve(path)
             if (!file.exists || !file.isFile) throw ToolFailure("File does not exist: $path")
 
-            var text = file.readUtf8ForEdit()
+            // Live pair-coding: match against the open editor buffer when the
+            // file is on screen, so the edits land where the user is looking.
+            val beforeText = livePair?.text(ctx.sessionId, path) ?: file.readUtf8ForEdit()
+            var text = beforeText
             var applied = 0
             var fuzzy = false
             edits.forEachIndexed { idx, el ->
@@ -70,11 +76,14 @@ class MultiEditTool : Tool {
                     is FuzzyEdit.Result.NotFound -> throw ToolFailure("edits[$idx]: ${r.detail} (in $path)")
                 }
             }
-            file.writeText(text)
+            val outcome = LiveEditApplier.apply(livePair, ctx.sessionId, path, beforeText, text, ctx.workspace)
+            if (outcome !is LiveEditOutcome.AppliedToBuffer) file.writeText(text)
+            val liveNote = if (outcome is LiveEditOutcome.AppliedToBuffer && !outcome.flushedToDisk)
+                " (showing in the open editor; save it there to write it to disk)" else ""
             ToolResult(
                 true,
                 "Applied $applied edit(s) to $path" +
-                    if (fuzzy) " (some matched with whitespace tolerance)" else "",
+                    (if (fuzzy) " (some matched with whitespace tolerance)" else "") + liveNote,
             )
         }
 }
@@ -89,7 +98,7 @@ class MultiEditTool : Tool {
  * state is preserved; new files end with a newline unless the patch carries a
  * "\ No newline at end of file" marker.
  */
-class ApplyPatchTool : Tool {
+class ApplyPatchTool(private val livePair: LivePairBufferRegistry? = null) : Tool {
     override val name = "apply_patch"
     override val description =
         "Apply a unified diff to the workspace. Format: '--- a/path', '+++ b/path', '@@ ...' hunks. " +
@@ -138,6 +147,8 @@ class ApplyPatchTool : Tool {
                 val content: String? = null,
                 val hunksApplied: Int = 0,
                 val hunksTotal: Int = 0,
+                /** Text the patch was validated against (buffer when open, else disk). */
+                val beforeText: String? = null,
             )
             val plans = mutableListOf<Plan>()
             val failures = mutableListOf<String>()
@@ -174,8 +185,11 @@ class ApplyPatchTool : Tool {
                             continue
                         }
                         try {
-                            val applied = applyHunks(node.readUtf8ForEdit(), filePatch.hunks, filePatch.path)
-                            plans += Plan(filePatch.path, "patch", content = applied, hunksApplied = filePatch.hunks.size, hunksTotal = filePatch.hunks.size)
+                            // Live pair-coding: match hunks against the open
+                            // editor buffer when the file is on screen.
+                            val beforeText = livePair?.text(ctx.sessionId, filePatch.path) ?: node.readUtf8ForEdit()
+                            val applied = applyHunks(beforeText, filePatch.hunks, filePatch.path)
+                            plans += Plan(filePatch.path, "patch", content = applied, hunksApplied = filePatch.hunks.size, hunksTotal = filePatch.hunks.size, beforeText = beforeText)
                         } catch (e: ToolFailure) {
                             failures += e.message ?: "unknown hunk failure in ${filePatch.path}"
                         }
@@ -198,7 +212,14 @@ class ApplyPatchTool : Tool {
                     when (p.op) {
                         "create" -> ctx.workspace.resolve(p.path).writeText(p.content ?: "")
                         "delete" -> ctx.workspace.resolve(p.path).delete()
-                        else -> ctx.workspace.resolve(p.path).writeText(p.content ?: "")
+                        else -> {
+                            // Live pair-coding: land the patch in the open
+                            // editor buffer when the file is on screen.
+                            val applied = if (p.beforeText != null && p.content != null)
+                                LiveEditApplier.apply(livePair, ctx.sessionId, p.path, p.beforeText, p.content, ctx.workspace)
+                            else LiveEditOutcome.NotOpen
+                            if (applied !is LiveEditOutcome.AppliedToBuffer) ctx.workspace.resolve(p.path).writeText(p.content ?: "")
+                        }
                     }
                 }
                 when (p.op) {

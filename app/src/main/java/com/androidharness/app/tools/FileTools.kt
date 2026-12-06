@@ -1,5 +1,8 @@
 package com.androidharness.app.tools
 
+import com.androidharness.app.agent.LiveEditApplier
+import com.androidharness.app.agent.LiveEditOutcome
+import com.androidharness.app.agent.LivePairBufferRegistry
 import com.androidharness.app.workspace.readUtf8ForEdit
 
 import com.androidharness.app.core.splitLines
@@ -416,7 +419,7 @@ class FileInfoTool : Tool {
         }
 }
 
-class WriteFileTool : Tool {
+class WriteFileTool(private val livePair: LivePairBufferRegistry? = null) : Tool {
     override val name = "write_file"
     override val description =
         "Create or overwrite a file in the workspace. Parent directories are created automatically. " +
@@ -451,7 +454,18 @@ class WriteFileTool : Tool {
             val written = if (content.isNotEmpty() && !endsWithNewline) "$content\n" else content
             val note = if (content.isNotEmpty() && !endsWithNewline) ", trailing newline added" else ""
             val warn = if (!existed) caseCollisionWarning(ctx.workspace, file) else null
-            file.writeText(written)
+            // Live pair-coding: when the file is open in the editor, the new
+            // content lands in the buffer (and is flushed to disk between
+            // calls) instead of writing past the screen.
+            val beforeText = livePair?.text(ctx.sessionId, path)
+                ?: if (existed) file.readUtf8ForEdit() else ""
+            val outcome = LiveEditApplier.apply(livePair, ctx.sessionId, path, beforeText, written, ctx.workspace)
+            val liveNote = when (outcome) {
+                is LiveEditOutcome.AppliedToBuffer -> if (outcome.flushedToDisk) "" else
+                    " (showing in the open editor; save it there to write it to disk)"
+                else -> null
+            }
+            if (outcome !is LiveEditOutcome.AppliedToBuffer) file.writeText(written)
             ToolResult(
                 true,
                 buildString {
@@ -460,12 +474,13 @@ class WriteFileTool : Tool {
                     val bytes = written.toByteArray(Charsets.UTF_8).size
                     append("${if (existed) "Overwrote" else "Created"} $path ($characters characters, $bytes bytes$note)")
                     if (warn != null) append('\n').append(warn)
+                    if (liveNote != null) append(liveNote)
                 },
             )
         }
 }
 
-class EditFileTool : Tool {
+class EditFileTool(private val livePair: LivePairBufferRegistry? = null) : Tool {
     override val name = "edit_file"
     override val description =
         "Replace a string in a file. Matching tolerates whitespace drift " +
@@ -495,15 +510,21 @@ class EditFileTool : Tool {
             val file = ctx.workspace.resolve(path)
             if (!file.exists || !file.isFile) throw ToolFailure("File does not exist: $path")
 
-            when (val r = FuzzyEdit.replace(file.readUtf8ForEdit(), old, new, replaceAll)) {
+            // Live pair-coding: match against the open editor buffer when the
+            // file is on screen, so the edit lands where the user is looking.
+            val current = livePair?.text(ctx.sessionId, path) ?: file.readUtf8ForEdit()
+            when (val r = FuzzyEdit.replace(current, old, new, replaceAll)) {
                 is FuzzyEdit.Result.Ok -> {
-                    file.writeText(r.newText)
+                    val outcome = LiveEditApplier.apply(livePair, ctx.sessionId, path, current, r.newText, ctx.workspace)
+                    if (outcome !is LiveEditOutcome.AppliedToBuffer) file.writeText(r.newText)
                     val note = if (r.level != FuzzyEdit.Level.EXACT) {
                         " matched with whitespace tolerance (${r.level.name.lowercase()})"
                     } else ""
+                    val liveNote = if (outcome is LiveEditOutcome.AppliedToBuffer && !outcome.flushedToDisk)
+                        " (showing in the open editor; save it there to write it to disk)" else ""
                     ToolResult(
                         true,
-                        "Edited $path (${r.count} replacement${if (r.count > 1) "s" else ""})$note",
+                        "Edited $path (${r.count} replacement${if (r.count > 1) "s" else ""})$note$liveNote",
                     )
                 }
                 is FuzzyEdit.Result.Ambiguous -> throw ToolFailure(

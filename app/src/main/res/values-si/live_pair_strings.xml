@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_pair_agent">Agent</string>
+    <string name="live_pair_stop">Stop</string>
+    <string name="live_pair_what_is_this">What is this?</string>
+    <string name="live_pair_line">Line %1$d</string>
+    <string name="live_pair_agent_editing">Agent is editing this file</string>
+</resources>

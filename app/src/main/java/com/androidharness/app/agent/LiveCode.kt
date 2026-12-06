@@ -5,6 +5,7 @@ import com.androidharness.app.core.ToolCallData
 import com.androidharness.app.core.splitLines
 import com.androidharness.app.llm.StreamEvent
 import com.androidharness.app.workspace.WorkspaceFs
+import com.androidharness.app.workspace.normalizeRelPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,7 +24,44 @@ data class LiveCodeDraft(
     val responseOutputTokens: Int? = null,
     val comparisonAvailable: Boolean = true,
     val workspaceName: String? = null,
+    /** One short sentence explaining this edit, in the model's words when it wrote one, else a canned line. */
+    val explanation: String? = null,
+    /** Where the agent is working right now (workspace-relative path, 1-based line/column), if known. */
+    val cursor: AgentCursor? = null,
 )
+
+/** 1-based line/column of the agent's current edit anchor in [path] (workspace-relative). */
+data class AgentCursor(val path: String, val line: Int, val column: Int)
+
+/** Short Indonesian fallback when the model skipped its one-sentence explanation. */
+internal fun LiveCodeDraft.cannedExplanation(): String {
+    val file = files.firstOrNull()?.path?.substringAfterLast('/') ?: "file"
+    val first = files.firstOrNull()
+    return when (tool) {
+        "write_file" -> "Menulis file $file"
+        "edit_file" -> if (first != null && (first.added > 0 || first.removed > 0))
+            "Mengganti ${first.removed} baris dengan ${first.added} baris di $file" else "Mengubah $file"
+        "multi_edit" -> "Menerapkan beberapa perubahan di $file"
+        "apply_patch" -> if (files.size > 1) "Menerapkan patch ke ${files.size} file" else "Menerapkan patch ke $file"
+        else -> "Mengubah $file"
+    }
+}
+
+/** The last readable sentence of the assistant text so far, for the live explanation strip. */
+internal fun lastExplanationSentence(text: String): String? {
+    val lines = mutableListOf<String>()
+    var inFence = false
+    for (raw in text.lineSequence()) {
+        val line = raw.trim()
+        if (line.startsWith("```")) { inFence = !inFence; continue }
+        if (inFence || line.isEmpty() || line.startsWith("{")) continue
+        lines += line
+    }
+    val last = lines.lastOrNull() ?: return null
+    if (last.length <= 200) return last
+    val sentences = last.split(Regex("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+    return sentences.lastOrNull()?.takeIf { it.length <= 200 }
+}
 
 /** Reads string fields from incomplete JSON without executing or repairing the tool arguments. */
 internal object LiveCodePreview {
@@ -186,7 +224,11 @@ internal object LiveCodePreview {
 }
 
 /** Request-local buffers; UI updates are throttled, while every fragment is retained for the next preview. */
-internal class LiveCodeTracker(private val now: () -> Long = System::nanoTime) {
+internal class LiveCodeTracker(
+    /** Open-editor text for a workspace-relative path, when the file is on screen; null otherwise. */
+    private val bufferText: (String) -> String? = { null },
+    private val now: () -> Long = System::nanoTime,
+) {
     private data class Pending(val text: StringBuilder = StringBuilder(), var chars: Int = 0, var last: Long = 0)
     private val pending = mutableMapOf<String, Pending>()
     private val baselines = mutableMapOf<String, String?>()
@@ -232,10 +274,63 @@ internal class LiveCodeTracker(private val now: () -> Long = System::nanoTime) {
         val draft = LiveCodePreview.build(id, tool, arguments, complete, baselines[path], chars) ?: return null
         return draft.copy(
             workspaceName = selected?.let { fs -> if (complete || targetId != null) runCatching { fs.binding(targetId).name }.getOrNull() else null },
+            cursor = cursorFor(tool, fields, workspace, path),
             files = if (selected == null || (!complete && targetId == null)) draft.files else draft.files.map { file ->
                 runCatching { file.copy(path = selected.key(targetId ?: selected.primaryId, file.path)) }.getOrDefault(file)
             },
             comparisonAvailable = tool != "write_file" || (path != null && baselines[path] != null),
         )
+    }
+
+    /** Where the agent is working, from the edit arguments: old_string's line, or the first hunk's line. */
+    private suspend fun cursorFor(tool: String, fields: List<LiveCodePreview.Field>,
+        workspace: WorkspaceFs, resolvedKey: String?): AgentCursor? {
+        return when (tool) {
+            "write_file" -> fields.firstOrNull { it.key == "path" && it.complete }?.text
+                ?.let { AgentCursor(normalizeRelPath(it), 1, 1) }
+            "edit_file", "multi_edit" -> {
+                val rawPath = fields.firstOrNull { it.key == "path" && it.complete }?.text ?: return null
+                val old = fields.firstOrNull { it.key == "old_string" }?.text ?: return null
+                val anchor = old.lineSequence().filter { it.isNotBlank() }.take(2).joinToString("\n")
+                    .takeIf { it.isNotBlank() } ?: return AgentCursor(normalizeRelPath(rawPath), 1, 1)
+                val text = bufferText(rawPath) ?: readDiskText(workspace, resolvedKey)
+                val at = text?.let { findAnchor(it, anchor) }
+                if (at != null) AgentCursor(normalizeRelPath(rawPath), at.first, at.second)
+                else AgentCursor(normalizeRelPath(rawPath), 1, 1)
+            }
+            "apply_patch" -> {
+                val patch = fields.firstOrNull { it.key == "patch" }?.text ?: return null
+                val target = Regex("^\\+\\+\\+ b/(.+)$", RegexOption.MULTILINE).find(patch)?.groupValues?.get(1)?.trim()
+                    ?: Regex("^\\+\\+\\+ (.+)$", RegexOption.MULTILINE).find(patch)?.groupValues?.get(1)?.trim()?.removePrefix("b/")
+                    ?: return null
+                if (target == "/dev/null") return null
+                val newStart = Regex("^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@", RegexOption.MULTILINE)
+                    .find(patch)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                AgentCursor(normalizeRelPath(target), newStart.coerceAtLeast(1), 1)
+            }
+            else -> null
+        }
+    }
+
+    /** (line, column), 1-based, of [anchor]'s first occurrence in [text]; null when it is not there. */
+    internal fun findAnchor(text: String, anchor: String): Pair<Int, Int>? {
+        val flat = text.replace("\r\n", "\n")
+        val needle = anchor.trim()
+        if (needle.isEmpty()) return null
+        val idx = flat.indexOf(needle).takeIf { it >= 0 } ?: return null
+        val before = flat.substring(0, idx)
+        val line = before.count { it == '\n' } + 1
+        return line to (idx - (before.lastIndexOf('\n') + 1) + 1)
+    }
+
+    private suspend fun readDiskText(workspace: WorkspaceFs, resolvedKey: String?): String? {
+        val key = resolvedKey ?: return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val node = workspace.resolve(key)
+                if (!node.exists || !node.isFile || node.length > 80_000) null else node.readText()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
     }
 }
