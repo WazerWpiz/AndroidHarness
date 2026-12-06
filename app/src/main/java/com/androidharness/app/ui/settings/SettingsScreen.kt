@@ -577,6 +577,9 @@ private fun SettingsScreenContent(
                             SettingsAnchor(R.string.settings_anchor_dual_planning) {
                                 PlanningModelSection(container, settings, scope, onOpenProviders)
                             }
+                            SettingsAnchor(R.string.settings_anchor_dual_models) {
+                                DualModelSection(container, settings, scope, onOpenProviders)
+                            }
                             CurrentSetupCard(settings, providers)
                             FallbackSettingsSection(container, settings.fallbackPolicy)
                         }
@@ -2559,6 +2562,139 @@ private fun PlanningModelSection(
                     }
                     if (isPlan) container.settings.setPlanningModel(created.id, null)
                     else container.settings.setExecutionModel(created.id, null)
+                    managingRoleProvider = null
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DualModelSection(
+    container: AppContainer,
+    settings: AppSettings,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onOpenProviders: () -> Unit,
+) {
+    val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val providers by container.providers.providers.collectAsStateWithLifecycle(initialValue = emptyList())
+    val catalogs by container.providers.catalogs.collectAsStateWithLifecycle(initialValue = emptyMap())
+    var pickingRole by remember { mutableStateOf<String?>(null) }
+    var managingRoleProvider by remember { mutableStateOf<String?>(null) }
+
+    // The sheet opens on the role's provider when one is set, else the
+    // active one, so the list is never empty for a first pick.
+    val fallbackProviderId = settings.activeProviderId ?: providers.firstOrNull()?.id
+
+    SettingsHeader(uiContext.getString(R.string.settings_search_dual_models_title))
+    SettingsPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingRow(
+                icon = Icons.Rounded.AccountTree,
+                title = stringResource(R.string.settings_search_dual_models_title),
+                subtitle = stringResource(R.string.settings_dual_models_subtitle),
+                onClick = { scope.launch { container.settings.setDualModelsEnabled(!settings.dualModelsEnabled) } },
+                trailing = { Switch(checked = settings.dualModelsEnabled, onCheckedChange = null) },
+            )
+            if (settings.dualModelsEnabled) {
+                ModelRoleRow(
+                    label = stringResource(R.string.settings_search_writer_model_title),
+                    model = settings.writerModel
+                        ?: providers.firstOrNull { it.id == (settings.writerProviderId ?: fallbackProviderId) }?.model,
+                ) { pickingRole = "writer" }
+                ModelRoleRow(
+                    label = stringResource(R.string.settings_search_editor_model_title),
+                    model = settings.editorModel
+                        ?: providers.firstOrNull { it.id == (settings.editorProviderId ?: fallbackProviderId) }?.model,
+                ) { pickingRole = "editor" }
+            }
+        }
+    }
+
+    pickingRole?.let { role ->
+        val isWriter = role == "writer"
+        ModelPickerSheet(
+            providers = providers,
+            activeProviderId = (if (isWriter) settings.writerProviderId else settings.editorProviderId)
+                ?: fallbackProviderId,
+            activeModel = if (isWriter) settings.writerModel else settings.editorModel,
+            catalogs = catalogs,
+            onDismiss = { pickingRole = null },
+            onSelect = { providerId, model ->
+                scope.launch {
+                    if (isWriter) container.settings.setWriterModel(providerId, model)
+                    else container.settings.setEditorModel(providerId, model)
+                }
+                pickingRole = null
+            },
+            onRefreshCatalog = { providerId ->
+                val provider = providers.firstOrNull { it.id == providerId }
+                val key = container.providers.apiKey(providerId)
+                when {
+                    provider == null -> uiContext.getString(R.string.ui_unknown_provider)
+                    else -> {
+                        val usable = provider.effectiveApiKey(key)
+                        if (usable.isBlank()) uiContext.getString(R.string.ui_no_api_key_for_this_provider)
+                        else when (val result = com.androidharness.app.llm.ModelCatalog.listModels(provider, usable)) {
+                            is com.androidharness.app.llm.ModelCatalog.Result.Models -> {
+                                container.providers.saveCatalog(providerId, result.models)
+                                null
+                            }
+                            is com.androidharness.app.llm.ModelCatalog.Result.Failed -> result.message
+                        }
+                    }
+                }
+            },
+            onAddCustomModel = { providerId, model, reasoning ->
+                scope.launch { container.providers.addCustomModel(providerId, model, reasoning) }
+            },
+            onDeleteCustomModel = { providerId, model ->
+                scope.launch { container.providers.removeCustomModel(providerId, model) }
+            },
+            onEnableProvider = { id -> scope.launch { container.providers.setEnabled(id, true) } },
+            onManageProviders = {
+                managingRoleProvider = role
+                pickingRole = null
+            },
+            // The Editor applies drafts with the edit tools, so only models
+            // the catalog reports as tool-capable are listed for it. The
+            // Writer takes any model, including free ones without tools.
+            toolsOnly = !isWriter,
+        )
+    }
+
+    managingRoleProvider?.let { role ->
+        val isWriter = role == "writer"
+        ProviderManagerSheet(
+            providers = providers,
+            activeProviderId = (if (isWriter) settings.writerProviderId else settings.editorProviderId)
+                ?: fallbackProviderId,
+            apiKeys = container.providers::apiKeys,
+            onDismiss = { managingRoleProvider = null },
+            onSetActive = { providerId ->
+                scope.launch {
+                    if (isWriter) container.settings.setWriterModel(providerId, null)
+                    else container.settings.setEditorModel(providerId, null)
+                }
+                managingRoleProvider = null
+            },
+            catalogs = catalogs, onRefreshCatalog = container.providers::refreshCatalog,
+            onDelete = { providerId ->
+                container.providers.delete(providerId)
+            },
+            onEnabledChange = { id, enabled -> container.providers.setEnabled(id, enabled) },
+            onMove = { id, direction, visible -> scope.launch { container.providers.move(id, direction, visible) } },
+            onSave = { existing, name, type, baseUrl, model, apiKey, headers ->
+                scope.launch {
+                    val created = if (existing == null) {
+                        container.providers.add(name, type, baseUrl, model, apiKey, headers)
+                    } else {
+                        val updated = existing.copy(name = name, type = type, baseUrl = baseUrl, model = model, headers = headers)
+                        container.providers.update(updated, apiKey)
+                        updated
+                    }
+                    if (isWriter) container.settings.setWriterModel(created.id, null)
+                    else container.settings.setEditorModel(created.id, null)
                     managingRoleProvider = null
                 }
             },

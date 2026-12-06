@@ -353,6 +353,10 @@ internal object AgentSettingsCatalog {
         AgentSetting("dual_planning", R.string.settings_search_dual_planning_title, SettingsPage.MODELS, SettingKind.Toggle,
             "Separate planning and execution models (models are picked on the page).", R.string.settings_anchor_dual_planning, "plan model execute two models",
             read = { it.planningModelsEnabled.toString() }, write = { r, v -> r.setPlanningModelsEnabled(bool(v)) }),
+        AgentSetting("dual_models", R.string.settings_search_dual_models_title, SettingsPage.MODELS, SettingKind.Toggle,
+            "Two models in Code chat: a Writer writes without tools, an Editor applies the draft to files (models are picked on the page).",
+            R.string.settings_anchor_dual_models, "dual writer editor two models code",
+            read = { it.dualModelsEnabled.toString() }, write = { r, v -> r.setDualModelsEnabled(bool(v)) }),
         // Sub-agents
         AgentSetting("subagents_enabled", R.string.subagents_enable_title, SettingsPage.SUBAGENT, SettingKind.Toggle,
             "Master switch for subagents. Off removes the subagent tools and stops running subagents. You can turn it off for the user but never back on.",

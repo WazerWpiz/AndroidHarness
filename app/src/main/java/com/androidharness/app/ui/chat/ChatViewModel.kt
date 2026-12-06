@@ -189,6 +189,14 @@ data class ChatUiState(
     val executionModel: String? = null,
     /** False until the one-time planning-models dialog is dismissed. */
     val planningModelsPromoSeen: Boolean = false,
+    /** Dual-model (Writer + Editor) settings, mirrored from AppSettings. */
+    val dualModelsEnabled: Boolean = false,
+    val writerProviderId: String? = null,
+    val writerModel: String? = null,
+    val editorProviderId: String? = null,
+    val editorModel: String? = null,
+    /** "Written by X, applied by Y" for the latest dual-model turn; null otherwise. */
+    val dualModelAttribution: String? = null,
     /** True while the one-time planning-models dialog should be up; shown on plan-mode switch. */
     val showPlanningPromo: Boolean = false,
     /** False until the one-time introductory fork dialog is dismissed. */
@@ -799,6 +807,11 @@ class ChatViewModel(
             executionProviderId = selection.execution?.providerId,
             executionModel = selection.execution?.model,
             planningModelsPromoSeen = settings.planningModelsPromoSeen,
+            dualModelsEnabled = settings.dualModelsEnabled,
+            writerProviderId = settings.writerProviderId,
+            writerModel = settings.writerModel,
+            editorProviderId = settings.editorProviderId,
+            editorModel = settings.editorModel,
             forkPromoSeen = settings.forkPromoSeen,
             voiceEngine = settings.voiceEngine,
             groqWhisperModel = settings.groqWhisperModel,
@@ -1874,6 +1887,10 @@ class ChatViewModel(
         if (replacement == null) attachmentBlockReason()?.let { reason -> _state.update { it.copy(error = reason) }; return false }
         val targetSession = sessionId
         val s0 = _state.value
+        // Dual-model (Code chat only, never a replacement or a retry): the
+        // single-model resolution below becomes the Editor; the Writer
+        // resolves from its own slot in the same way.
+        val dualActive = s0.dualModelsEnabled && !s0.conversation.isChat && replacement == null && retryModel == null
         val retryChoice = retryModel?.let { pick ->
             s0.providers.firstOrNull { it.id == pick.providerId }?.let { it to pick.modelId }
         }
@@ -1890,6 +1907,7 @@ class ChatViewModel(
             return false
         }
         val selectedProviderId = when {
+            dualActive -> s0.editorProviderId ?: s0.activeProviderId
             s0.dualPlanning && s0.mode == AgentMode.PLAN -> s0.planningProviderId ?: s0.activeProviderId
             s0.dualPlanning && s0.mode == AgentMode.ACT -> s0.executionProviderId ?: s0.activeProviderId
             else -> s0.activeProviderId
@@ -1906,7 +1924,10 @@ class ChatViewModel(
         // Separate planning/execution models: plan-mode runs use the planning
         // slot, everything else the execution one. A slot without a provider
         // falls back to the active provider, keeping its model override.
+        // Dual-model runs resolve the same way, into the Editor slot.
         val provider = retryChoice?.first ?: when {
+            dualActive && s0.editorProviderId != null ->
+                s0.providers.firstOrNull { it.id == s0.editorProviderId } ?: s0.activeProvider
             s0.dualPlanning && s0.mode == AgentMode.PLAN && s0.planningProviderId != null ->
                 s0.providers.firstOrNull { it.id == s0.planningProviderId } ?: s0.activeProvider
             s0.dualPlanning && s0.mode == AgentMode.ACT && s0.executionProviderId != null ->
@@ -1917,6 +1938,10 @@ class ChatViewModel(
             return false
         }
         val roleModel = retryChoice?.second ?: when {
+            dualActive ->
+                s0.editorModel?.takeIf { it.isNotBlank() }
+                    ?: s0.providers.firstOrNull { it.id == s0.editorProviderId }?.model
+                    ?: provider.model
             s0.dualPlanning && s0.mode == AgentMode.PLAN ->
                 s0.planningModel?.takeIf { it.isNotBlank() }
                     ?: s0.providers.firstOrNull { it.id == s0.planningProviderId }?.model
@@ -1939,6 +1964,31 @@ class ChatViewModel(
         if (apiKey.isBlank()) {
             _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, (provider.name).toString())) }
             return false
+        }
+        // The Writer resolves from its own slot (any model, tools or not),
+        // falling back to the active provider/model like the Editor does.
+        val writerChoice: Triple<ProviderConfig, String, String>? = if (!dualActive) null else {
+            val writerProvider = s0.writerProviderId?.let { id -> s0.providers.firstOrNull { it.id == id } }
+                ?: s0.activeProvider
+            if (writerProvider == null) {
+                _state.update { it.copy(error = c.appContext.getString(R.string.ui_no_provider_configured_add_one_from_the)) }
+                return false
+            }
+            val writerModel = s0.writerModel?.takeIf { it.isNotBlank() } ?: writerProvider.model
+            val writerKey = if (writerProvider.id == com.androidharness.app.llm.HarnessProvider.ID) c.providers.harnessApiKey(s0.providers)
+            else writerProvider.effectiveApiKey(c.providers.apiKey(writerProvider.id))
+            if (writerKey.isBlank()) {
+                _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, (writerProvider.name).toString())) }
+                return false
+            }
+            // The Editor applies drafts with the edit tools: refuse a model
+            // the catalog positively reports as tool-less before any work.
+            val editorTools = s0.catalogs[provider.id]?.firstOrNull { it.id == roleModel }?.tools
+            if (editorTools == false) {
+                _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_editor_no_tools)) }
+                return false
+            }
+            Triple(writerProvider, writerModel, writerKey)
         }
 
         val imageRefs = replacement?.images ?: pendingAttachments.toList()
@@ -2005,6 +2055,7 @@ class ChatViewModel(
                 }
                 if (resolved.model != effectiveConfig.model && retryChoice == null) {
                     when {
+                        dualActive -> c.settings.setEditorModel(provider.id, resolved.model)
                         s0.dualPlanning && s0.mode == AgentMode.PLAN ->
                             c.settings.setPlanningModel(provider.id, resolved.model)
                         s0.dualPlanning && s0.mode == AgentMode.ACT ->
@@ -2015,6 +2066,53 @@ class ChatViewModel(
                 if (replacement != null) {
                     check(targetSession != null && targetSession == sessionId) { c.appContext.getString(R.string.ui_the_active_chat_changed) }
                 }
+                // Dual-model (Code only): the Writer drafts without tools;
+                // the Editor applies the draft. The draft rides as a system
+                // message: invisible in the chat list, but part of the run
+                // history the Editor sees. The user message stays the
+                // request exactly as typed. A Writer failure or refusal stops
+                // the run; an unreadable draft falls back to the Editor
+                // working alone, with a one-line notice.
+                var dualQueuedPromptId: String? = null
+                var dualAttribution: String? = null
+                if (dualActive) {
+                    val (writerProvider, writerModelName, writerKey) = writerChoice
+                        ?: run { _state.update { it.copy(error = c.appContext.getString(R.string.ui_could_not_start_the_message)) }; return@launch }
+                    val writerOutcome = com.androidharness.app.agent.DualModelDecisions.decideWriterOutcome(runCatching {
+                        com.androidharness.app.agent.DualModelWriter.complete(
+                            writerProvider.copy(model = writerModelName), writerKey,
+                            com.androidharness.app.agent.DualModelPrompts.writerSystem(),
+                            com.androidharness.app.agent.DualModelPrompts.writerMessages(payload, c.sessions.messages(boundSession)),
+                            s0.maxOutputTokens)
+                    })
+                    when (writerOutcome) {
+                        is com.androidharness.app.agent.DualModelWriterOutcome.Failed -> {
+                            _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_writer_failed, writerOutcome.message)) }
+                            return@launch
+                        }
+                        com.androidharness.app.agent.DualModelWriterOutcome.Refused -> {
+                            _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_writer_refused)) }
+                            return@launch
+                        }
+                        com.androidharness.app.agent.DualModelWriterOutcome.Unparseable -> {
+                            _state.update { it.copy(modeToast = c.appContext.getString(R.string.ui_dual_model_draft_unparseable)) }
+                        }
+                        is com.androidharness.app.agent.DualModelWriterOutcome.Drafts -> {
+                            val userMsgId = java.util.UUID.randomUUID().toString()
+                            c.sessions.addMessage(boundSession, ChatMessage(role = Role.USER, text = payload,
+                                images = imageRefs, id = userMsgId))
+                            c.sessions.addMessage(boundSession, ChatMessage(role = Role.SYSTEM,
+                                text = com.androidharness.app.agent.DualModelPrompts.editorInstruction(payload,
+                                    writerOutcome.drafts,
+                                    com.androidharness.app.agent.DualModelDecisions.shortName(writerModelName))))
+                            dualQueuedPromptId = userMsgId
+                            dualAttribution = c.appContext.getString(R.string.ui_dual_model_attribution,
+                                com.androidharness.app.agent.DualModelDecisions.shortName(writerModelName),
+                                com.androidharness.app.agent.DualModelDecisions.shortName(resolved.model))
+                        }
+                    }
+                }
+                _state.update { it.copy(dualModelAttribution = dualAttribution) }
                 val localLimits = if (com.androidharness.app.local.LocalModelCatalog.isLocal(provider.id)) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.localModels.limits(provider.id.removePrefix(com.androidharness.app.local.LocalModelCatalog.PROVIDER_PREFIX)) }
                 } else null
@@ -2025,17 +2123,26 @@ class ChatViewModel(
                     config = effectiveConfig,
                     apiKey = apiKey,
                     permissionMode = s0.permissionMode,
-                    mode = if (s0.conversation.isChat) AgentMode.ACT else s0.mode,
+                    // The Editor needs its tools: a dual-model run always
+                    // executes in ACT mode, even from plan mode.
+                    mode = if (dualActive) AgentMode.ACT else if (s0.conversation.isChat) AgentMode.ACT else s0.mode,
                     maxOutputTokens = localLimits?.output ?: s0.maxOutputTokens,
                     maxContextTokens = localLimits?.context ?: s0.maxContextTokens,
                     thinking = s0.thinkingLevel,
                     maxIterations = s0.maxIterations,
                     workspaceOverride = runWorkspace,
-                    queuedPromptId = queuedPromptId,
+                    queuedPromptId = dualQueuedPromptId ?: queuedPromptId,
                     replacementMessageId = replacement?.id,
                     allowModelFallback = s0.sameModelAcrossChats && retryChoice == null,
                     searchDepthOverride = searchDepth,
                 )
+                if (dualAttribution != null) {
+                    watchDualModelEditorRun(sid, c.runManager.controls.flow(sid).value.turnId,
+                        resolved, apiKey, s0.permissionMode,
+                        localLimits?.output ?: s0.maxOutputTokens,
+                        localLimits?.context ?: s0.maxContextTokens,
+                        s0.thinkingLevel, s0.maxIterations, runWorkspace, alreadyRetried = false)
+                }
                 if (sessionId == null) {
                     sessionId = sid
                     sessionIdFlow.value = sid
@@ -2258,6 +2365,78 @@ class ChatViewModel(
         c.runManager.clearPendingPlan(sid)
         _state.update { it.copy(mode = AgentMode.ACT, pendingPlan = null).withCurrentAction() }
         startRun("The plan above is approved. Execute it step by step now.")
+    }
+
+    /**
+     * Watches one dual-model Editor run for its single retry. When the run
+     * ends failed (or finished with a refusal and no file edits), the Editor
+     * gets exactly one retry as a short follow-up — the draft stays in
+     * history, so it is not sent twice. A second failure stops and reports
+     * to the user. A run the user stopped is never retried, and a newer run
+     * on the same session ends the watch.
+     */
+    private fun watchDualModelEditorRun(
+        sid: String,
+        turnId: String,
+        editorConfig: ProviderConfig,
+        editorApiKey: String,
+        permissionMode: PermissionMode,
+        maxOutputTokens: Int,
+        maxContextTokens: Int,
+        thinking: ThinkingLevel,
+        maxIterations: Int,
+        workspace: com.androidharness.app.workspace.WorkspaceFs,
+        alreadyRetried: Boolean,
+    ) {
+        viewModelScope.launch {
+            val controls = c.runManager.controls.flow(sid)
+            val record = controls.first { it.turnId != turnId || it.status != "running" }
+            if (record.turnId != turnId) return@launch
+            if (record.completed) {
+                if (!editorRefusedWithoutEdits(sid, turnId)) return@launch
+            } else if (c.runManager.live(sid).value.cancelled) return@launch
+            if (alreadyRetried) {
+                _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_editor_failed,
+                    record.reason ?: "")) }
+                return@launch
+            }
+            try {
+                val retrySid = c.runManager.startRun(
+                    sessionId = sid,
+                    text = com.androidharness.app.agent.DualModelPrompts.editorRetryText(),
+                    imageRefs = emptyList(),
+                    config = editorConfig,
+                    apiKey = editorApiKey,
+                    permissionMode = permissionMode,
+                    mode = AgentMode.ACT,
+                    maxOutputTokens = maxOutputTokens,
+                    maxContextTokens = maxContextTokens,
+                    thinking = thinking,
+                    maxIterations = maxIterations,
+                    workspaceOverride = workspace,
+                    allowModelFallback = false,
+                )
+                watchDualModelEditorRun(retrySid, c.runManager.controls.flow(retrySid).value.turnId,
+                    editorConfig, editorApiKey, permissionMode, maxOutputTokens, maxContextTokens,
+                    thinking, maxIterations, workspace, alreadyRetried = true)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                _state.update { it.copy(error = c.appContext.getString(R.string.ui_dual_model_editor_failed,
+                    e.message ?: "")) }
+            }
+        }
+    }
+
+    /** True when the Editor's turn ended with refusal words and no file edit. */
+    private suspend fun editorRefusedWithoutEdits(sid: String, turnId: String): Boolean {
+        val turn = c.sessions.messages(sid).filter { it.turnId == turnId }
+        val edited = turn.any { message ->
+            message.toolCalls.any { it.name in com.androidharness.app.agent.LiveCodePreview.tools }
+        }
+        if (edited) return false
+        val lastAssistant = turn.lastOrNull { it.role == Role.ASSISTANT }?.text.orEmpty()
+        return lastAssistant.isNotBlank() &&
+            com.androidharness.app.agent.DualModelRefusal.looksLikeRefusal(lastAssistant)
     }
 
     private fun announceMode(mode: AgentMode) {

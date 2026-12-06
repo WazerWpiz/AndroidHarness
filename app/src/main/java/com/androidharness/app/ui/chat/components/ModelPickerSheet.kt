@@ -98,6 +98,8 @@ fun ModelPickerSheet(
     modelVisibility: ModelVisibility? = null,
     manageModelsInitially: Boolean = false,
     onAddProvider: (() -> Unit)? = null,
+    /** Hide models the catalog positively reports as tool-less (tools == false); unknown stays visible. */
+    toolsOnly: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -155,7 +157,9 @@ fun ModelPickerSheet(
         saved.favourites, saved.recent,
         includeDisabled = showAll || searching || listedProvider?.enabled == false || activeCollection != "All",
         visibility = if (showAll || searching) null else visible,
-    ).filter { !thinkOnly || ModelCapabilities.of(it.model, it.provider).thinking.supported == true }.let { results ->
+    ).filter { !thinkOnly || ModelCapabilities.of(it.model, it.provider).thinking.supported == true }.filter {
+        !toolsOnly || it.model.tools != false
+    }.let { results ->
         if (ChatGptProtocol.isProvider(listedId) && (searching || activeCollection == "All")) results.sortedWith { a, b -> newestChatGptFirst.compare(a.model, b.model) }
         else results
     }
@@ -236,7 +240,8 @@ fun ModelPickerSheet(
                         onClick = { focusManager.clearFocus(); listedId = null; query = ""; collection = "All"; choosingProvider = false }) }
                     val matches = providers.filter { ProviderModelSearch.providerMatches(it, catalogs[it.id].orEmpty(), providerQuery) }
                     items(matches, key = { it.id }) { provider ->
-                        val count = ProviderModelSearch.models(provider, catalogs[provider.id].orEmpty()).size
+                        val count = ProviderModelSearch.models(provider, catalogs[provider.id].orEmpty())
+                            .count { !toolsOnly || it.tools != false }
                         ProviderChoiceRow(provider.name, uiContext.resources.getQuantityString(R.plurals.ui_model_count, count, count) + " · " + if (provider.enabled) uiContext.getString(R.string.settings_headers_enabled) else uiContext.getString(R.string.settings_provider_disabled),
                             listedId == provider.id, onClick = {
                                 focusManager.clearFocus(); listedId = provider.id; query = ""; collection = "All"; choosingProvider = false

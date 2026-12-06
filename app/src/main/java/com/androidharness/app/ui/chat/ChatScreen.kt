@@ -142,6 +142,7 @@ import com.androidharness.app.core.ChatMessage
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.androidharness.app.ui.chat.components.AgentStatusBar
+import com.androidharness.app.ui.chat.components.DualModelAttributionLine
 import com.androidharness.app.ui.chat.components.ApprovalCard
 import com.androidharness.app.ui.chat.components.AssistantText
 import com.androidharness.app.ui.chat.components.EmptyState
@@ -2936,6 +2937,7 @@ private fun ChatScreenContent(
                         lastTool = lastToolShape.takeIf { state.currentToolAction != null },
                     )
                     AgentStatusBar(action = state.currentAction, busy = state.busy, shape = statusShape)
+                    state.dualModelAttribution?.let { DualModelAttributionLine(it) }
                 }
                 com.androidharness.app.ui.automation.ScheduledMessageRow(chatSchedules, scheduleConnection, scheduleNow) {
                     if (chatSchedules.size == 1) scheduleDraft = chatSchedules.first() else showScheduledList = true

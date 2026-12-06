@@ -92,7 +92,7 @@ internal enum class SettingsPage(
         R.string.settings_page_models_title,
         R.string.settings_page_models_desc,
         R.string.settings_group_ai_models,
-        "api key token provider openai anthropic gemini thinking planning execution fallback retries quota privacy routing",
+        "api key token provider openai anthropic gemini thinking planning execution fallback retries quota privacy routing dual writer editor two models",
     ),
     SUBAGENT(
         R.string.settings_page_subagent_title,
@@ -456,6 +456,7 @@ internal fun settingsDeepLink(target: String): SettingsPage? = when (target) {
     "github" -> SettingsPage.GITHUB
     "chatgpt" -> SettingsPage.CONNECTED_ACCOUNTS
     "planning" -> SettingsPage.MODELS
+    "dual-models" -> SettingsPage.MODELS
     "voice" -> SettingsPage.VOICE
     "live", "live-mode" -> SettingsPage.LIVE_MODE
     "telegram" -> SettingsPage.TELEGRAM
@@ -486,6 +487,7 @@ private fun parseSettingsTarget(target: String): Pair<SettingsPage, Int?>? {
 @StringRes
 internal fun settingsDeepLinkAnchor(target: String): Int? = when (target) {
     "planning" -> R.string.settings_anchor_dual_planning
+    "dual-models" -> R.string.settings_anchor_dual_models
     "voice" -> R.string.settings_anchor_stt
     else -> parseSettingsTarget(target)?.second
 }

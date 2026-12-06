@@ -131,6 +131,18 @@ data class AppSettings(
     val planningModel: String? = null,
     val executionProviderId: String? = null,
     val executionModel: String? = null,
+    /**
+     * Dual models in Code chat: the Writer writes without tools (so a free
+     * model without tool calling can still do coding work) and the Editor
+     * applies the draft to files. Off (default) runs everything on the
+     * single active model. Each slot is its own provider + model, so the
+     * two sides may use different keys.
+     */
+    val dualModelsEnabled: Boolean = false,
+    val writerProviderId: String? = null,
+    val writerModel: String? = null,
+    val editorProviderId: String? = null,
+    val editorModel: String? = null,
     /** The one-time "you can now use two models" chat dialog was dismissed. */
     val planningModelsPromoSeen: Boolean = false,
     /** The one-time introductory fork dialog was dismissed. */
@@ -424,6 +436,11 @@ class SettingsRepository(private val context: Context) {
         val PLANNING_MODEL = stringPreferencesKey("planning_model")
         val EXECUTION_PROVIDER = stringPreferencesKey("execution_provider_id")
         val EXECUTION_MODEL = stringPreferencesKey("execution_model")
+        val DUAL_MODELS_ENABLED = booleanPreferencesKey("dual_models_enabled")
+        val WRITER_PROVIDER = stringPreferencesKey("writer_provider_id")
+        val WRITER_MODEL = stringPreferencesKey("writer_model")
+        val EDITOR_PROVIDER = stringPreferencesKey("editor_provider_id")
+        val EDITOR_MODEL = stringPreferencesKey("editor_model")
         val PLANNING_PROMO_SEEN = booleanPreferencesKey("planning_promo_seen")
         val FORK_PROMO_SEEN = booleanPreferencesKey("fork_promo_seen")
         val DONATION_NOTICE_DISMISSED = booleanPreferencesKey("donation_notice_dismissed")
@@ -591,6 +608,11 @@ class SettingsRepository(private val context: Context) {
             planningModel = prefs[Keys.PLANNING_MODEL],
             executionProviderId = prefs[Keys.EXECUTION_PROVIDER],
             executionModel = prefs[Keys.EXECUTION_MODEL],
+            dualModelsEnabled = prefs[Keys.DUAL_MODELS_ENABLED] ?: false,
+            writerProviderId = prefs[Keys.WRITER_PROVIDER],
+            writerModel = prefs[Keys.WRITER_MODEL],
+            editorProviderId = prefs[Keys.EDITOR_PROVIDER],
+            editorModel = prefs[Keys.EDITOR_MODEL],
             subagentProviderId = prefs[Keys.SUBAGENT_PROVIDER],
             subagentModel = prefs[Keys.SUBAGENT_MODEL],
             planningModelsPromoSeen = prefs[Keys.PLANNING_PROMO_SEEN] ?: false,
@@ -801,10 +823,13 @@ class SettingsRepository(private val context: Context) {
             p[Keys.CAVEMAN_INTENSITY] = s.cavemanIntensity.name
             p[Keys.CAVEMAN_WENYAN] = s.cavemanWenyan
             p[Keys.PLANNING_MODELS_ENABLED] = s.planningModelsEnabled
+            p[Keys.DUAL_MODELS_ENABLED] = s.dualModelsEnabled
             p[Keys.SAME_MODEL_ACROSS_CHATS] = s.sameModelAcrossChats
             listOf(Keys.ACTIVE_PROVIDER to s.activeProviderId, Keys.ACTIVE_MODEL to s.activeModel,
                 Keys.PLANNING_PROVIDER to s.planningProviderId, Keys.PLANNING_MODEL to s.planningModel,
                 Keys.EXECUTION_PROVIDER to s.executionProviderId, Keys.EXECUTION_MODEL to s.executionModel,
+                Keys.WRITER_PROVIDER to s.writerProviderId, Keys.WRITER_MODEL to s.writerModel,
+                Keys.EDITOR_PROVIDER to s.editorProviderId, Keys.EDITOR_MODEL to s.editorModel,
                 Keys.SUBAGENT_PROVIDER to s.subagentProviderId, Keys.SUBAGENT_MODEL to s.subagentModel,
                 Keys.ASSISTANT_PROVIDER to s.assistantProviderId, Keys.ASSISTANT_MODEL to s.assistantModel
             ).forEach { (key, value) -> if (value == null) p.remove(key) else p[key] = value }
@@ -1224,6 +1249,28 @@ class SettingsRepository(private val context: Context) {
             else prefs[Keys.EXECUTION_PROVIDER] = providerId
             if (model.isNullOrBlank()) prefs.remove(Keys.EXECUTION_MODEL)
             else prefs[Keys.EXECUTION_MODEL] = model
+        }
+    }
+
+    suspend fun setDualModelsEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.DUAL_MODELS_ENABLED] = enabled }
+    }
+
+    suspend fun setWriterModel(providerId: String?, model: String?) {
+        context.settingsStore.edit { prefs ->
+            if (providerId == null) prefs.remove(Keys.WRITER_PROVIDER)
+            else prefs[Keys.WRITER_PROVIDER] = providerId
+            if (model.isNullOrBlank()) prefs.remove(Keys.WRITER_MODEL)
+            else prefs[Keys.WRITER_MODEL] = model
+        }
+    }
+
+    suspend fun setEditorModel(providerId: String?, model: String?) {
+        context.settingsStore.edit { prefs ->
+            if (providerId == null) prefs.remove(Keys.EDITOR_PROVIDER)
+            else prefs[Keys.EDITOR_PROVIDER] = providerId
+            if (model.isNullOrBlank()) prefs.remove(Keys.EDITOR_MODEL)
+            else prefs[Keys.EDITOR_MODEL] = model
         }
     }
 

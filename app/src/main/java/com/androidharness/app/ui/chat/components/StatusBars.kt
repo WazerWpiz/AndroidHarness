@@ -108,6 +108,22 @@ internal fun AgentStatusBar(action: String?, busy: Boolean, shape: LogoShape = L
     }
 }
 
+/** One-line caption naming which model wrote a turn and which applied it (dual-model runs). */
+@Composable
+internal fun DualModelAttributionLine(attribution: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(scheme.surface)
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+    ) {
+        Text(attribution, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** Which outline the status monogram takes for the agent's current step. */
 internal fun codeLogoShape(
     runningCall: com.androidharness.app.core.ToolCallData?,
