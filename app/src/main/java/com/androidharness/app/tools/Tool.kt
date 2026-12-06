@@ -116,6 +116,10 @@ class ToolRegistry(private val tools: List<Tool>) {
                 ReadFileTool(),
                 FileInfoTool(),
                 WriteFileTool(livePairBuffers),
+                // Code-only: Chat never gets it (ChatAgentPolicy), automation
+                // runs have it removed in AgentEngine.runRegistry, and
+                // WorkspaceToolRouting keeps it out of multi-workspace chats.
+                DesignToCodeTool(livePairBuffers, imageStore),
                 EditFileTool(livePairBuffers),
                 MultiEditTool(livePairBuffers),
                 ApplyPatchTool(livePairBuffers),

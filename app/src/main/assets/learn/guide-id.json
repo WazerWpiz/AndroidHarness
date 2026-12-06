@@ -6159,6 +6159,73 @@
         "ui/settings/RecursiveHarnessSection.kt"
       ],
       "keywords": ""
+    },
+    {
+      "id": "design-to-code",
+      "category": "code",
+      "title": "Ubah gambar desain menjadi kode UI asli",
+      "summary": "Lampirkan mockup atau sketsa di Code dan dapatkan file layar Compose asli, plus preview interaktif untuk dibandingkan.",
+      "location": "Code → lampirkan gambar desain, lalu minta UI-nya.",
+      "before": [
+        "Siapkan gambar desainnya: mockup, screenshot, atau sketsa layar yang jelas.",
+        "Code menulis file Kotlin asli ke proyek. File itu belum dikompilasi sampai kamu menjalankan Build & Test."
+      ],
+      "steps": [
+        {
+          "title": "Lampirkan gambar desain di Code",
+          "body": "Di chat Code, lampirkan mockup atau sketsa dan jelaskan layar yang kamu mau. Asisten sudah bisa melihat gambar yang dilampirkan di percakapan itu."
+        },
+        {
+          "title": "Minta UI-nya",
+          "body": "Minta layar itu berdasarkan namanya, misalnya \"Buatkan layar Login dari desain ini\". Asisten menulis kode Compose dengan design_to_code, bukan menempelkannya sebagai cuplikan lepas."
+        },
+        {
+          "title": "Periksa di mana file itu disimpan",
+          "body": "Balasan menyebutkan nama file-nya, misalnya app/src/main/java/com/androidharness/app/ui/login/LoginScreen.kt. Buka di editor untuk membaca atau mengubah kodenya."
+        },
+        {
+          "title": "Bandingkan preview dengan desain",
+          "body": "Balasan yang sama menampilkan preview interaktif yang dibuat dengan design kit. Bandingkan dengan gambarmu: tata letak, jarak, dan teks harus cocok, walaupun preview itu HTML, bukan render Compose asli."
+        },
+        {
+          "title": "Buktikan bisa dikompilasi",
+          "body": "Jalankan Build & Test. Tool desain hanya memeriksa struktur kode; hanya build yang membuktikan file itu bisa dikompilasi."
+        }
+      ],
+      "outcome": "File layar Compose asli sudah ada di proyek, dengan preview yang sudah kamu bandingkan dengan desain.",
+      "limits": [
+        "Preview itu HTML, bukan render Compose asli: tampilannya bisa terlihat benar sementara kode Kotlin-nya tetap gagal dikompilasi.",
+        "Model bisa salah membaca sketsa yang kasar, dan model gratis bisa menghasilkan tata letak yang lebih sederhana daripada desain.",
+        "Tool tidak pernah mengarang gambar: kalau tidak ada gambar desain yang dilampirkan, tool menolak, bukan menebak."
+      ],
+      "fixes": [
+        {
+          "problem": "Tool bilang tidak ada gambar desain yang dilampirkan",
+          "solution": "Lampirkan gambar di chat Code yang sama dulu, lalu minta lagi. Gambar dari chat lain tidak dihitung."
+        },
+        {
+          "problem": "Build & Test gagal pada file baru",
+          "solution": "Buka file yang disebutkan balasan dan baca error build-nya. Penyebab umum adalah import yang hilang dan sudah diperingatkan di balasan, atau baris package yang tidak cocok dengan lokasi file."
+        }
+      ],
+      "related": [
+        "files-editor",
+        "build-checks",
+        "chat-visuals"
+      ],
+      "actions": [
+        {
+          "kind": "screen",
+          "target": "CODE",
+          "label": "Buka Code"
+        }
+      ],
+      "sources": [
+        "tools/DesignToCodeTool.kt",
+        "tools/ChatImageZoomTool.kt",
+        "tools/FileTools.kt"
+      ],
+      "keywords": ""
     }
   ]
 }

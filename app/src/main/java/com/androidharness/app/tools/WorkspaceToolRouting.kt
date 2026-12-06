@@ -16,6 +16,9 @@ object WorkspaceToolRouting {
     fun available(tool: Tool, ctx: ToolContext): Boolean {
         val selected = ctx.workspace as? ChatWorkspaceFs ?: return tool.isAvailable(ctx) &&
             (!requiresCommandPath(tool.name) || ctx.workspace.shellRoot != null || ctx.workspace is com.androidharness.app.workspace.SshFs)
+        // design_to_code writes to one explicit workspace-relative path;
+        // a multi-workspace selection has no single target, so it stays out.
+        if (tool.name == DesignToCodeTool.NAME) return false
         if (tool.name in independentTools) return tool.isAvailable(ctx)
         if (selected.hasReadOnly && tool.name !in fileTools) return false
         return selected.bindings.any { binding ->
@@ -48,6 +51,7 @@ object WorkspaceToolRouting {
             if (!tool.isAvailable(context)) throw ToolFailure("${tool.name} is unavailable in this chat or its connection is no longer ready.")
             return Route(workspace)
         }
+        if (tool.name == DesignToCodeTool.NAME) throw ToolFailure("design_to_code is unavailable with multiple selected workspaces. Use a single-workspace Code chat.")
         val id = args["workspace_id"]?.let {
             (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content
                 ?: throw ToolFailure("workspace_id must be a selected workspace id.")

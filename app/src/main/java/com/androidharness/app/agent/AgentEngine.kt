@@ -332,6 +332,8 @@ class AgentEngine(
         maxIterations: Int = 0,
         /** Run-scoped tools (e.g. connected MCP servers) on top of the registry. */
         extraTools: List<com.androidharness.app.tools.Tool> = emptyList(),
+        /** True for a scheduled automation run: interactive-only tools (design_to_code) stay out. */
+        automationRun: Boolean = false,
         /**
          * Resolves the task tool's optional `model` override to a catalog id.
          * Null disables overrides: a task that passes `model` is refused with
@@ -457,7 +459,7 @@ class AgentEngine(
         val turnImages = com.androidharness.app.tools.ChatImageTurnInventory(working)
         var visionAvailable = imageCapable
         val runRegistry = runRegistry(conversation, searchDepth, projectConfig, extraTools, subagentRuns, sessionId,
-            imageCapable, memoryOn, turnImages, listOfNotNull(scopedSearch, scopedFetch, scopedBrowser?.forImageInput { visionAvailable })) { working.toList() }
+            imageCapable, memoryOn, turnImages, listOfNotNull(scopedSearch, scopedFetch, scopedBrowser?.forImageInput { visionAvailable }), messages = { working.toList() }, automationRun = automationRun)
         val provider = providerFactory(config)
         // Stable per-session cache routing for providers that support it.
         val requestOptions = options.copy(cacheKey = sessionId)
@@ -935,11 +937,18 @@ class AgentEngine(
         turnImages: com.androidharness.app.tools.ChatImageTurnInventory,
         researchTools: List<com.androidharness.app.tools.Tool>,
         messages: () -> List<ChatMessage>,
+        automationRun: Boolean = false,
     ): ToolRegistry = (if (conversation.isChat) registry.withExtra(chatOnlyTools + com.androidharness.app.tools.chatAgentTools(conversation.agent) + researchTools +
         if (imageCapable) listOf(com.androidharness.app.tools.ChatImageZoomTool(imageStore, messages).forInventory(turnImages::sources), com.androidharness.app.tools.ViewChatImageTool(imageStore, messages).forInventory(turnImages::sources)) else emptyList()) else registry.withExtra(chatOnlyTools.filter { it.name in recallToolNames } + extraTools + (if (projectConfig.references.isEmpty()) emptyList() else listOf(com.androidharness.app.config.ConfigReferenceReadTool(projectConfig))) +
         (if (projectConfig.languageServers.isEmpty()) emptyList() else listOf(com.androidharness.app.tools.LanguageServerTool(projectConfig.languageServers) { linuxEnv.shellProcessBuilder(it) })) +
+        // Design to code is interactive Code only: it needs the user to attach
+        // a design image in this turn, so automation runs never get it, and a
+        // text-only model cannot see the design anyway. The per-run instance
+        // binds the live turn inventory, like view_chat_image in Chat.
+        if (automationRun || !imageCapable) emptyList() else listOf(com.androidharness.app.tools.DesignToCodeTool(livePairBuffers, imageStore, messages).forInventory(turnImages::sources)) +
         if (subagentRuns == null) emptyList() else com.androidharness.app.tools.subagentControlTools(subagentRuns, sessionId)))
         .restrictedTo(conversation.allowedTools)
+        .let { if (automationRun) it.without(setOf(com.androidharness.app.tools.DesignToCodeTool.NAME)) else it }
         .let { if (conversation.isChat && searchDepth == com.androidharness.app.data.SearchDepth.OFF) it.without(setOf("web_search")) else it }
         .let { if (memoryOn) it else it.without(memoryToolNames) }
         .let { if (conversation.personalizationEnabled) it else it.without(recallToolNames) }
@@ -2767,6 +2776,7 @@ Rules:
 - Browser screenshots save under .harness/screenshots/ as timestamped JPEGs (e.g. .harness/screenshots/20260903_120000.jpg). To look up past screenshots, list the directory with list_dir path=".harness/screenshots". Use read_image with the screenshot path or filename to inspect visual content.
 - A message may reference files as @path (for example @src/Main.kt): the user is pointing at those exact files, so read them before acting on the request.
 - Prefer edit_file/multi_edit for targeted changes to existing files; use write_file to create or fully rewrite files; use apply_patch for multi-file diffs.
+- Design to code: when the user attaches a design image (mockup, screenshot, sketch) and asks for the UI, first look at the image already in this conversation, then write the real Compose code with design_to_code (never write a design UI with write_file directly). The path must follow the project's existing ui/ layout, e.g. app/src/main/java/com/androidharness/app/ui/<screen>/<Screen>.kt; never write to a bare ui/ folder at the repo root, or the file will never compile. Show an interactive harness-html preview in the same reply using the design kit, and offer Build & Test to prove the file compiles. The HTML preview is a visual stand-in, not a real Compose render, so say so. If no design image is attached, ask for it instead of guessing the design.
 - Use todo_write to track multi-step work. Mark the current task in_progress before starting work or delegating it. After each milestone, mark only verified completed work completed and mark the next task in_progress before more tools. Never defer all task updates until the final answer; leave unfinished work pending or in_progress.
 - For a separately managed concept or artifact with version history and HTML export, use create_artifact. For ordinary rich replies, use the inline response components described below. Show it directly in chat; do not create workspace files, install packages, start a server, or change the real product unless requested. For follow-up edits, use read_artifact then create_artifact with the same artifact_id. If the user message has a [[harness-concept]] attachment, read its exact artifact_id and revision so edits start from the version the user selected.
 - HTML passed to create_artifact must be self-contained and work offline. Use inline CSS/JS/SVG/canvas, responsive layouts at 320px, accessible native controls with 44px touch targets, clear typography, and restrained spacing. Respect prefers-color-scheme and prefers-reduced-motion. No remote fonts, CDN scripts, fetch, APIs, forms that submit, or native bridges. Make controls actually work locally. Return a short explanation after creating the concept; never paste its full source into the final answer.

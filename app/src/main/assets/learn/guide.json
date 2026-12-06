@@ -6170,6 +6170,73 @@
         "ui/settings/RecursiveHarnessSection.kt"
       ],
       "keywords": ""
+    },
+    {
+      "id": "design-to-code",
+      "category": "code",
+      "title": "Turn a design image into real UI code",
+      "summary": "Attach a mockup or sketch in Code and get a real Compose screen file, plus an interactive preview to compare.",
+      "location": "Code → attach a design image, then ask for the UI.",
+      "before": [
+        "Have the design image ready: a mockup, a screenshot, or a clear sketch of the screen.",
+        "Code writes a real Kotlin file into the project. The file is not compiled until you run Build & Test."
+      ],
+      "steps": [
+        {
+          "title": "Attach the design image in Code",
+          "body": "In a Code chat, attach the mockup or sketch and describe the screen you want. The assistant can already see the attached image in the conversation."
+        },
+        {
+          "title": "Ask for the UI",
+          "body": "Ask for the screen by name, for example \"Build the Login screen from this design\". The assistant writes the Compose code with design_to_code instead of pasting it as a loose snippet."
+        },
+        {
+          "title": "Check where the file landed",
+          "body": "The reply names the file, for example app/src/main/java/com/androidharness/app/ui/login/LoginScreen.kt. Open it in the editor to read or adjust the code."
+        },
+        {
+          "title": "Compare the preview with the design",
+          "body": "The same reply shows an interactive preview built with the design kit. Compare it with your image: layout, spacing, and text should match, even though the preview is HTML, not a real Compose render."
+        },
+        {
+          "title": "Prove it compiles",
+          "body": "Run Build & Test. The design tool only checks the code structure; only a build proves it compiles."
+        }
+      ],
+      "outcome": "A real Compose screen file exists in the project, with a preview you already compared against the design.",
+      "limits": [
+        "The preview is HTML, not a real Compose render: it can look right while the Kotlin still fails to compile.",
+        "The model can misread a rough sketch, and free models can produce a plainer layout than the design.",
+        "The tool never invents the image: if no design image is attached, it refuses instead of guessing."
+      ],
+      "fixes": [
+        {
+          "problem": "The tool says no design image is attached",
+          "solution": "Attach the image in the same Code chat first, then ask again. Images from another chat do not count."
+        },
+        {
+          "problem": "Build & Test fails on the new file",
+          "solution": "Open the file the reply named and read the build error. Common causes are a missing import the reply warned about, or a package line that does not match the file location."
+        }
+      ],
+      "related": [
+        "files-editor",
+        "build-checks",
+        "chat-visuals"
+      ],
+      "actions": [
+        {
+          "kind": "screen",
+          "target": "CODE",
+          "label": "Open Code"
+        }
+      ],
+      "sources": [
+        "tools/DesignToCodeTool.kt",
+        "tools/ChatImageZoomTool.kt",
+        "tools/FileTools.kt"
+      ],
+      "keywords": ""
     }
   ]
 }

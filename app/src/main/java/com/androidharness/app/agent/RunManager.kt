@@ -721,6 +721,8 @@ class RunManager(
                             .getOrDefault(permissionMode)
                     },
                     sessionAllowedTools = allowedTools[sid] ?: mutableSetOf(),
+                    // Scheduled runs have no user attaching a design image.
+                    automationRun = automationRunId != null,
                     workspace = runWorkspace,
                     options = RequestOptions(maxOutputTokens = maxOutputTokens, thinking = thinking,
                         modelCatalogs = providers.catalogs.first(), customReasoning = reasoningPrefs.reasoningConfigs,
