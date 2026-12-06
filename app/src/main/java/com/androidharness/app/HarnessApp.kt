@@ -516,12 +516,24 @@ class AppContainer(val appContext: Context) {
      * P18 step 1 — the silent companion host. Lazy: a user who never
      * enables the companion pays nothing (no session, no digest, no log).
      * Created from the live container; unit tests use [CompanionHost]
-     * with fake deps instead.
+     * with fake deps instead. The host and the think loop share one
+     * audit log instance, so their events stay in one ordered file.
      */
+    private val companionAudit by lazy {
+        com.androidharness.app.companion.CompanionAuditLog.at(appContext.filesDir)
+    }
     val companion by lazy {
         com.androidharness.app.companion.CompanionHost(
             com.androidharness.app.companion.ContainerCompanionDeps(this),
-            com.androidharness.app.companion.CompanionAuditLog.at(appContext.filesDir),
+            companionAudit,
+        )
+    }
+    /** P18 step 2 — the think loop. Lazy like [companion]: OFF means never created. */
+    val companionThinkLoop by lazy {
+        com.androidharness.app.companion.CompanionThinkLoop(
+            com.androidharness.app.companion.ContainerCompanionDeps(this),
+            companionAudit,
+            com.androidharness.app.companion.CompanionReflector.fromContainer(this),
         )
     }
     val reminders = com.androidharness.app.reminders.ReminderManager(appContext)

@@ -5,6 +5,7 @@ import com.androidharness.app.AppContainer
 import com.androidharness.app.RunResultNotification
 import com.androidharness.app.RunResultNotifications
 import com.androidharness.app.agent.AgentMode
+import com.androidharness.app.companion.CompanionSignal
 import com.androidharness.app.core.Role
 import com.androidharness.app.llm.effectiveApiKey
 import kotlinx.coroutines.*
@@ -347,6 +348,22 @@ class AutomationManager(private val c: AppContainer) {
             }
             if (finished && scheduled) repository.task(id)?.takeIf { it.enabled }?.let { current ->
                 if (current.schedule == AutomationSchedule.DAILY || current.schedule == AutomationSchedule.HOURLY) save(current)
+            }
+            // P18 step 2 — the one companion event call site: a finished
+            // run may wake one think cycle. A think failure never fails
+            // the automation (onEvent swallows it); the companion stays
+            // silent when its master toggle is OFF.
+            if (finished) {
+                runCatching {
+                    val terminal = repository.task(id)?.lastStatus
+                    val signal = when (terminal) {
+                        AutomationStatus.COMPLETED, AutomationStatus.PASSED -> CompanionSignal.RUN_COMPLETED
+                        AutomationStatus.FAILED -> CompanionSignal.RUN_FAILED
+                        AutomationStatus.BLOCKED -> CompanionSignal.AUTOMATION_BLOCKED
+                        else -> null
+                    }
+                    if (signal != null) c.companionThinkLoop.onEvent(signal)
+                }
             }
         }
     }

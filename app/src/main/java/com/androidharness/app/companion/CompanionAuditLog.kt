@@ -21,6 +21,8 @@ data class CompanionAuditEvent(
     /** One of [CompanionAuditLog.KIND_OBSERVATION], [CompanionAuditLog.KIND_REFLECTION], [CompanionAuditLog.KIND_DECISION], [CompanionAuditLog.KIND_MESSAGE], [CompanionAuditLog.KIND_TOGGLE]. */
     val kind: String,
     val detail: String,
+    /** Tokens the provider reported for the model call this event records, if any. Null on old lines. */
+    val tokens: Long? = null,
 )
 
 class CompanionAuditLog(private val file: File) {

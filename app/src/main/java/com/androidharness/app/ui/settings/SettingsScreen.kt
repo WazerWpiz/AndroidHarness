@@ -142,6 +142,7 @@ import com.androidharness.app.R
 import com.androidharness.app.agent.PermissionMode
 import com.androidharness.app.companion.CompanionAuditLog
 import com.androidharness.app.companion.CompanionMetrics
+import com.androidharness.app.companion.CompanionWorker
 import com.androidharness.app.llm.effectiveApiKey
 import com.androidharness.app.data.AppSettings
 import com.androidharness.app.data.ChatBackupException
@@ -606,8 +607,15 @@ private fun SettingsScreenContent(
                                 onCompanionEnabled = { enabled ->
                                     scope.launch {
                                         container.settings.setCompanionEnabled(enabled)
-                                        if (enabled) runCatching { container.companion.wake() }
-                                            .onFailure { Log.w("Companion", "wake failed", it) }
+                                        if (enabled) {
+                                            // P18 step 2: start the 4-hour think sweep, then wake.
+                                            runCatching { CompanionWorker.schedule(container.appContext) }
+                                            runCatching { container.companion.wake() }
+                                                .onFailure { Log.w("Companion", "wake failed", it) }
+                                        } else {
+                                            // Toggle OFF stops the sweep; the audit log keeps its history.
+                                            runCatching { CompanionWorker.cancel(container.appContext) }
+                                        }
                                     }
                                 },
                                 onCompanionPermission = { permission, granted ->

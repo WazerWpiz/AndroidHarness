@@ -33,6 +33,7 @@ data class CompanionMetrics(
         fun compute(events: List<CompanionAuditEvent>): CompanionMetrics {
             val now = System.currentTimeMillis()
             val weekAgo = now - 7L * 24 * 60 * 60 * 1000
+            val dayStart = CompanionThinkLoop.startOfTodayMillis(now)
             val sent = events.count { it.kind == CompanionAuditLog.KIND_SPEAK }
             val acted = events.count { it.kind == CompanionAuditLog.KIND_SPEAK_ACTED }
             val ignored = events.count { it.kind == CompanionAuditLog.KIND_SPEAK_IGNORED }
@@ -40,7 +41,7 @@ data class CompanionMetrics(
                 speakPrecision = if (sent > 0) acted.toDouble() / sent else 0.0,
                 ignoreRate = if (sent > 0) ignored.toDouble() / sent else 0.0,
                 correctionsPerWeek = events.count { it.kind == CompanionAuditLog.KIND_CORRECTION && it.ts >= weekAgo },
-                dailyCostTokens = 0L,
+                dailyCostTokens = events.filter { it.ts >= dayStart }.sumOf { it.tokens ?: 0L },
                 falseSpeaks = events.count { it.kind == CompanionAuditLog.KIND_FALSE_SPEAK },
                 outOfPermissionActions = events.count { it.kind == CompanionAuditLog.KIND_OUT_OF_PERMISSION },
             )
