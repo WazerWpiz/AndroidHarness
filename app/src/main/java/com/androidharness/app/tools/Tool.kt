@@ -214,7 +214,6 @@ class ToolRegistry(private val tools: List<Tool>) {
                         BrowserForwardTool(browserController),
                         BrowserRefreshTool(browserController),
                         BrowserGetUrlTool(browserController),
-                        BrowserOpenExternalTool(browserController),
                     )
                 )
             }

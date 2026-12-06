@@ -206,11 +206,11 @@ internal fun MessageComposer(
     /** Opens hands-free Live Mode; null while the experiment is switched off. */
     onLiveMode: (() -> Unit)? = null,
     /**
-     * Opens the browser chooser (address field plus installed browsers). Always
-     * visible, next to the attach button: opening a page is a primary action, not
-     * something to bury in the + menu or in Settings.
+     * Opens the in-app web preview, prefilled with the newest link in the
+     * conversation. Always visible, next to the attach button: opening a page
+     * is a primary action, not something to bury in the + menu or in Settings.
      */
-    onOpenBrowser: () -> Unit = {},
+    onOpenWebPreview: () -> Unit = {},
     /** When true, send `onSilenceDetected` to auto-transcribe an idle locked recording. */
     autoSendEnabled: Boolean = false,
     /** Silence before auto-send in milliseconds (1000..5000, 100ms steps). */
@@ -665,11 +665,11 @@ internal fun MessageComposer(
                         ExpressiveIconButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                onOpenBrowser()
+                                onOpenWebPreview()
                             },
                             glassDecoration = false,
                             modifier = Modifier.size(actionSize)
-                                .semantics { contentDescription = uiContext.getString(R.string.browser_open_title) },
+                                .semantics { contentDescription = uiContext.getString(R.string.ui_web_preview) },
                             shape = RoundedCornerShape(corner),
                             colors = IconButtonDefaults.iconButtonColors(
                                 containerColor = Color.Transparent,

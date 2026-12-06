@@ -50,18 +50,6 @@
         <package android:name="org.sukisu.manager" />
         <package android:name="me.bmax.apatch" />
         <package android:name="com.topjohnwu.magisk" />
-        <!-- Android 11+ package visibility: the preview sheet hands a page to an
-             installed browser that can run extensions, and only lists the ones it
-             can see here. -->
-        <package android:name="org.mozilla.firefox" />
-        <package android:name="org.mozilla.fenix" />
-        <package android:name="org.mozilla.firefox_beta" />
-        <package android:name="com.microsoft.emmx" />
-        <package android:name="com.brave.browser" />
-        <package android:name="com.brave.browser_beta" />
-        <package android:name="com.brave.browser_nightly" />
-        <package android:name="com.lemurbrowser.exts" />
-        <package android:name="com.lemurbrowser.exts.beta" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>

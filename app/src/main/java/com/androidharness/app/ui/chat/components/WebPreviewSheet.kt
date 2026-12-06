@@ -59,7 +59,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -727,10 +726,7 @@ private fun WebPageView(
     var capturingSelection by remember { mutableStateOf(false) }
 
     // A tapped link still opens in this WebView, because the agent's browser_*
-    // tools drive that same view. The overflow's single "Open in browser…" entry
-    // is the escape hatch: it opens the shared chooser, which lists every
-    // installed extension browser and the system default.
-    var showBrowserLauncher by remember { mutableStateOf(false) }
+    // tools drive that same view.
 
     selectedElement?.let { selection ->
         AlertDialog(
@@ -756,13 +752,6 @@ private fun WebPageView(
                 }) { Text(uiContext.getString(R.string.ui_send_to_agent)) }
             },
             dismissButton = { TextButton(onClick = { selectedElement = null }) { Text(uiContext.getString(R.string.settings_action_cancel)) } },
-        )
-    }
-
-    if (showBrowserLauncher) {
-        BrowserLauncherSheet(
-            initialUrl = currentUrl,
-            onDismiss = { showBrowserLauncher = false },
         )
     }
 
@@ -933,20 +922,6 @@ private fun WebPageView(
                                 onClick = {
                                     browserToolbarMenu = false
                                     openDevTools()
-                                },
-                            )
-                            // One entry, not one per destination: the chooser
-                            // inside decides between an installed extension
-                            // browser and the system default, with the address
-                            // in an editable field. Four near-identical rows here
-                            // read as four names for the same action.
-                            DropdownMenuItem(
-                                text = { Text(uiContext.getString(R.string.browser_open_menu)) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-                                enabled = !isWorkspaceHtml(currentUrl),
-                                onClick = {
-                                    browserToolbarMenu = false
-                                    if (!isWorkspaceHtml(currentUrl)) showBrowserLauncher = true
                                 },
                             )
                             DropdownMenuItem(

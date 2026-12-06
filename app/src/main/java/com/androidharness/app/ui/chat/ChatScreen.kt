@@ -344,8 +344,6 @@ private fun ChatScreenContent(
     val showModelPicker = activeModelPickerTarget != null
     val showProviderManager = activeProviderManagerTarget != null || providerControlRoute != null
     var showWebPreview by remember { mutableStateOf(false) }
-    var showBrowserLauncher by remember { mutableStateOf(false) }
-    var browserLauncherUrl by remember { mutableStateOf("") }
     var webPreviewUrl by remember { mutableStateOf<String?>(null) }
     val imageSources = remember(state.messages) {
         com.androidharness.app.core.ChatActivityPresentation.imageSources(state.messages)
@@ -919,17 +917,11 @@ private fun ChatScreenContent(
         )
     }
     // The composer's browser button. The newest link in the conversation is the
-    // page the reader most likely wants, so the chooser arrives prefilled with it.
+    // page the reader most likely wants, so the in-app preview arrives prefilled with it.
     val mostRecentLink = remember(state.messages) {
         state.messages.asReversed().firstNotNullOfOrNull { message ->
             com.androidharness.app.core.WebResourceExtractor.extractUrls(message.text).firstOrNull()
         }
-    }
-    if (showBrowserLauncher) {
-        com.androidharness.app.ui.chat.components.BrowserLauncherSheet(
-            initialUrl = browserLauncherUrl,
-            onDismiss = { showBrowserLauncher = false },
-        )
     }
     if (showWebPreview) {
         val fs by viewModel.workspaceFs.collectAsStateWithLifecycle(initialValue = null)
@@ -2962,9 +2954,9 @@ private fun ChatScreenContent(
                     },
                     modifier = Modifier.onSizeChanged { glassComposerHeight = it.height },
                     chatOnly = state.conversation.isChat,
-                    onOpenBrowser = {
-                        browserLauncherUrl = mostRecentLink.orEmpty()
-                        showBrowserLauncher = true
+                    onOpenWebPreview = {
+                        webPreviewUrl = mostRecentLink
+                        showWebPreview = true
                     },
                     sendAllowed = viewModel.attachmentBlockReason() == null,
                     attachments = {

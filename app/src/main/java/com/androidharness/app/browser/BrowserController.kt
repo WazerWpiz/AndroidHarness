@@ -1229,41 +1229,6 @@ class BrowserController(
         evalRawOn(view, code)
     }
 
-    /**
-     * Open the URL in the user's preferred extension-capable browser (the saved
-     * choice from Settings → Browser, otherwise the first installed one), with
-     * an explicit package so Android cannot resolve it to the system default
-     * instead. Returns the browser's label for the tool result.
-     *
-     * Only when no extension browser is installed — or its launch fails — does
-     * the URL fall back to the bare system-default intent, which is what
-     * "System default" in the chooser means. Never a shell `am start`: the
-     * agent has this tool instead.
-     */
-    suspend fun openExternal(url: String): String = withContext(Dispatchers.Main) {
-        val uri = android.net.Uri.parse(url)
-        require(uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()) {
-            "Use an absolute http or https URL"
-        }
-        val target = externalOpenTarget(ExtensionBrowsers.preferred(appContext))
-        val opened = when (target) {
-            is ExternalOpenTarget.ExtensionBrowser ->
-                ExtensionBrowsers.open(appContext, target.browser, url)
-            ExternalOpenTarget.SystemDefault -> false
-        }
-        if (opened) {
-            when (target) {
-                is ExternalOpenTarget.ExtensionBrowser -> target.browser.label
-                ExternalOpenTarget.SystemDefault -> "system default"
-            }
-        } else {
-            appContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
-                .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            "system default"
-        }
-    }
-
     private var readCaptureHost: WeakReference<android.view.ViewGroup>? = null
 
     /** Chat can render a public page behind its own UI, without a workspace write or app screenshot. */
