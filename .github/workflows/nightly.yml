@@ -1,9 +1,10 @@
 name: Debug build
 
 # Builds the debug APK on every push to main (app/ changes), nightly at
-# 02:00 UTC, or on demand from the Actions tab. Unit tests run first, then the
-# one debug APK is uploaded as a workflow artifact (Actions tab, kept 30 days).
-# No release APK is built here, so a run publishes a single artifact.
+# 02:00 UTC, or on demand from the Actions tab. The APK is uploaded as a
+# workflow artifact (Actions tab, kept 30 days). After the unit tests pass,
+# the release APK (R8 minify + shrinkResources) is built the same way and
+# uploaded as a separate artifact — same signing key, no ABI split.
 
 on:
   schedule:
@@ -102,5 +103,31 @@ jobs:
         with:
           name: ${{ steps.apk.outputs.name }}
           path: dist/*
+          retention-days: 30
+
+      # Release APK: same code, R8 minify + shrinkResources (see the release
+      # build type in app/build.gradle.kts). Built only after the unit tests
+      # pass, like the debug APK above. Same stable debug keystore, so the
+      # signature matches; no ABI split, no applicationId change. The release
+      # APK has no ".debug" suffix, so it installs as a separate app, not as
+      # an update over the debug APK.
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Stamp release APK with date + commit
+        id: apk-release
+        run: |
+          STAMP=$(date -u +%Y%m%d-%H%M)
+          SHA=$(git rev-parse --short HEAD)
+          NAME="AndroidHarness-${STAMP}-${SHA}-release.apk"
+          mkdir dist-release && cp app/build/outputs/apk/release/app-release.apk "dist-release/${NAME}"
+          cp app/build/outputs/gpuRuntime/release/*.gz dist-release/
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release artifact (Actions tab, kept 30 days)
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.apk-release.outputs.name }}
+          path: dist-release/*
           retention-days: 30
 
