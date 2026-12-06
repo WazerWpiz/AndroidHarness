@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="generated_tools_title">Generated tools</string>
+    <string name="generated_tools_description">Tools the agent wrote for itself, listed with their scripts.</string>
+    <string name="generated_tools_page_desc">When the agent needs a capability it does not have, it writes a small script tool and the tool goes straight into its toolbox. Switch a tool off or delete it here. A tool only runs in Code, never in Chat or automations, and never with credentials or elevated access.</string>
+    <string name="generated_tools_empty">No generated tools yet. When the agent needs a capability it does not have, it will write one here.</string>
+    <string name="generated_tools_network">network</string>
+    <string name="generated_tools_read_only">read-only</string>
+    <string name="generated_tools_scope_global">global</string>
+    <string name="generated_tools_scope_project">project</string>
+    <string name="generated_tools_created">Created %1$s · from chat %2$s</string>
+    <string name="generated_tools_show_script">Show script</string>
+    <string name="generated_tools_hide_script">Hide script</string>
+    <string name="generated_tools_delete">Delete</string>
+    <string name="generated_tools_delete_title">Delete this tool?</string>
+    <string name="generated_tools_delete_body">Delete generated tool %1$s? The agent will no longer be able to use it.</string>
+</resources>

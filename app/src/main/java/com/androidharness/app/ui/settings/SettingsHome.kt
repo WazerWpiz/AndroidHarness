@@ -303,6 +303,7 @@ internal fun settingsIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.VOICE -> Icons.Rounded.Mic
     SettingsPage.LIVE_MODE -> Icons.Rounded.GraphicEq
     SettingsPage.SKILLS -> Icons.Rounded.AutoStories
+    SettingsPage.GENERATED_TOOLS -> Icons.Rounded.Build
     SettingsPage.APPEARANCE -> Icons.Rounded.Palette
     SettingsPage.PRIVACY -> Icons.Rounded.Shield
     SettingsPage.RUMBLE -> Icons.Rounded.Vibration

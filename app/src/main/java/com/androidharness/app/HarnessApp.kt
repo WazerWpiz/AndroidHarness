@@ -359,6 +359,27 @@ class AppContainer(val appContext: Context) {
         },
     )
     val browser = com.androidharness.app.browser.BrowserController(appContext, images)
+    /**
+     * Tools the agent wrote for itself. Scripts run as the app user only
+     * (never Shizuku/root) through the router's stdin runner, with no token
+     * access; the store merges per-run like MCP tools, never into the
+     * static registry.
+     */
+    val generatedTools = com.androidharness.app.tools.GeneratedToolStore(
+        root = java.io.File(appContext.filesDir, "generated-tools").apply { mkdirs() },
+        runner = { command, cwd, timeoutMs, maxOutput, stdin ->
+            shellRouter.runAppStdin(command, cwd, timeoutMs, maxOutput, stdin)
+        },
+        interpreterAvailable = { interpreter ->
+            when (interpreter) {
+                "sh" -> true
+                "bash" -> linuxEnv.bashExecutable() != null
+                "python3" -> java.io.File(linuxEnv.prefix, "bin/python3").canExecute()
+                "node" -> java.io.File(linuxEnv.prefix, "bin/node").canExecute()
+                else -> false
+            }
+        },
+    )
     val registry = ToolRegistry.default(
         fetchClient, todoStore, backgroundProcesses, linuxEnv, shizuku, shellRouter, skills, codeGraph,
         imageStore = images,
@@ -382,6 +403,7 @@ class AppContainer(val appContext: Context) {
         evolve = evolveHost,
         deviceControl = deviceControlHost,
         livePairBuffers = livePairBuffers,
+        generatedTools = generatedTools,
         automations = com.androidharness.app.tools.AutomationToolHost(
             target = { sid ->
                 val session = sessions.session(sid)
@@ -485,6 +507,7 @@ class AppContainer(val appContext: Context) {
         mcp = mcp,
         repoMap = repoMap,
         chatModels = chatModels,
+        generatedTools = generatedTools,
         canRun = runtimePolicy::canRun,
     )
     val githubRepositories = com.androidharness.app.github.GitHubWorkspaces(this)

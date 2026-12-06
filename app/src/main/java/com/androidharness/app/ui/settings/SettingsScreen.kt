@@ -449,7 +449,7 @@ private fun SettingsScreenContent(
             )
         } else {
             key(page) {
-                val lazyPage = page == SettingsPage.LEARN || page == SettingsPage.TUTOR || page == SettingsPage.LOCAL_MODELS || page == SettingsPage.CONFIGURATION || page == SettingsPage.PLUGINS
+                val lazyPage = page == SettingsPage.LEARN || page == SettingsPage.TUTOR || page == SettingsPage.LOCAL_MODELS || page == SettingsPage.CONFIGURATION || page == SettingsPage.PLUGINS || page == SettingsPage.GENERATED_TOOLS
                 val pageScroll = rememberScrollState()
                 val scroller = remember(pageScroll) { SettingsScroller(pageScroll) }
                 val reveal = remember(highlight) { settingsRevealFor(highlight) }
@@ -460,7 +460,7 @@ private fun SettingsScreenContent(
                             .then(if (page == SettingsPage.LEARN || page == SettingsPage.TUTOR) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 16.dp)),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        if (page != SettingsPage.LEARN && page != SettingsPage.TUTOR && page != SettingsPage.LOCAL_MODELS && page != SettingsPage.CONFIGURATION && page != SettingsPage.PLUGINS && page != SettingsPage.AGENT && page != SettingsPage.TELEGRAM && page != SettingsPage.STORAGE && page != SettingsPage.ENVIRONMENT) SettingsPageIntro(page)
+                        if (page != SettingsPage.LEARN && page != SettingsPage.TUTOR && page != SettingsPage.LOCAL_MODELS && page != SettingsPage.CONFIGURATION && page != SettingsPage.PLUGINS && page != SettingsPage.GENERATED_TOOLS && page != SettingsPage.AGENT && page != SettingsPage.TELEGRAM && page != SettingsPage.STORAGE && page != SettingsPage.ENVIRONMENT) SettingsPageIntro(page)
                     when (page) {
                         SettingsPage.LEARN -> learnState.SaveableStateProvider("guide") { com.androidharness.app.ui.learn.LearnSection(
                             lessonId = learnLessonId, query = learnQuery, category = learnCategory, savedOnly = learnSavedOnly,
@@ -618,6 +618,7 @@ private fun SettingsScreenContent(
                         }
                         SettingsPage.LOCAL_MODELS -> LocalModelsSection(container, scrollContent = true)
                         SettingsPage.PLUGINS -> PluginManagerSection(container)
+                        SettingsPage.GENERATED_TOOLS -> GeneratedToolsSection(container)
                         SettingsPage.CONFIGURATION -> ConfigurationSection(container)
                         SettingsPage.AGENT -> AgentSection(container, settings, scope)
                         SettingsPage.CHAT -> {

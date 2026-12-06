@@ -173,6 +173,11 @@ internal enum class SettingsPage(
         "catalog instructions add skills",
         onHome = false,
     ),
+    GENERATED_TOOLS(
+        R.string.generated_tools_title, R.string.generated_tools_description, R.string.settings_group_coding,
+        "generated tools agent created tools custom tools scripts python node bash your own tools",
+        onHome = false,
+    ),
     APPEARANCE(
         R.string.settings_page_appearance_title,
         R.string.settings_page_appearance_desc,
@@ -331,7 +336,7 @@ internal fun settingsDisplayGroups(entries: List<SettingsSearchEntry>) =
 /** The Coding hub, in the order and groups it shows them. */
 internal val settingsCodingGroups = listOf(
     R.string.settings_coding_workflow to listOf(SettingsPage.AGENT, SettingsPage.SUBAGENT, SettingsPage.CHAT, SettingsPage.CONFIGURATION),
-    R.string.settings_coding_intelligence to listOf(SettingsPage.SKILLS, SettingsPage.PLUGINS, SettingsPage.CODE_INTELLIGENCE, SettingsPage.CAVEMAN, SettingsPage.RECURSIVE_HARNESS),
+    R.string.settings_coding_intelligence to listOf(SettingsPage.SKILLS, SettingsPage.PLUGINS, SettingsPage.GENERATED_TOOLS, SettingsPage.CODE_INTELLIGENCE, SettingsPage.CAVEMAN, SettingsPage.RECURSIVE_HARNESS),
     R.string.settings_coding_execution to listOf(SettingsPage.WORKSPACE, SettingsPage.ENVIRONMENT),
 )
 
@@ -455,6 +460,7 @@ internal fun settingsDeepLink(target: String): SettingsPage? = when (target) {
     "live", "live-mode" -> SettingsPage.LIVE_MODE
     "telegram" -> SettingsPage.TELEGRAM
     "plugins", "plugin-manager" -> SettingsPage.PLUGINS
+    "generated-tools" -> SettingsPage.GENERATED_TOOLS
     "configuration", "config" -> SettingsPage.CONFIGURATION
     "agent" -> SettingsPage.AGENT
     "coding" -> SettingsPage.CODING

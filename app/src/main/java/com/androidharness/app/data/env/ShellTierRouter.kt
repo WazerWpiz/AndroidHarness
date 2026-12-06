@@ -107,6 +107,12 @@ class ShellTierRouter(
         context.getExternalFilesDir(null)?.absolutePath,
     )
 
+    /** Runs [command] as the app user only — never Shizuku/root — feeding
+     * [stdin] to the process. For generated tools, whose scripts live in app
+     * data and must never run privileged. */
+    suspend fun runAppStdin(command: String, cwd: File, timeoutMs: Int, maxOutput: Int, stdin: String): ShellRunResult =
+        runApp(command, cwd, timeoutMs, maxOutput, ExecutionTier.APP_LINUX, stdin)
+
     /** Executes [command] with cwd [cwd] and returns a uniform result. */
     suspend fun run(command: String, cwd: File, timeoutMs: Int, maxOutput: Int): ShellRunResult =
         // Both tiers block for the whole run: they poll the child every 50ms,
@@ -226,6 +232,7 @@ class ShellTierRouter(
         timeoutMs: Int,
         maxOutput: Int,
         tier: ExecutionTier,
+        stdin: String? = null,
     ): ShellRunResult {
         val process = try {
             linuxEnv.startShell(command, cwd).first
@@ -245,6 +252,15 @@ class ShellTierRouter(
         val out = Thread { gobble(process.inputStream, stdout, maxOutput) }
         val err = Thread { gobble(process.errorStream, stderr, maxOutput) }
         listOf(out, err).forEach { it.isDaemon = true; it.start() }
+        // Args travel on stdin so they can never inject into the command
+        // string; the writer closes the stream so the child sees EOF.
+        if (stdin != null) {
+            val writer = Thread {
+                runCatching { process.outputStream.bufferedWriter().use { it.write(stdin) } }
+            }
+            writer.isDaemon = true
+            writer.start()
+        }
 
         val deadline = System.currentTimeMillis() + timeoutMs
         var timedOut = false

@@ -108,6 +108,8 @@ class ToolRegistry(private val tools: List<Tool>) {
             deviceControl: com.androidharness.app.devicecontrol.DeviceControlHost? = null,
             /** Open editor buffers, so file edits land live in the editor when the file is on screen. */
             livePairBuffers: com.androidharness.app.agent.LivePairBufferRegistry? = null,
+            /** Store for tools the agent wrote itself; its management tool joins the static set. */
+            generatedTools: com.androidharness.app.tools.GeneratedToolStore? = null,
         ): ToolRegistry {
             val baseTools = mutableListOf<Tool>(
                 ListDirTool(),
@@ -182,6 +184,9 @@ class ToolRegistry(private val tools: List<Tool>) {
             if (dhizuku != null && deviceAccess != null) baseTools += DeviceOwnerShellTool(dhizuku, deviceAccess)
             if (pullRequests != null) baseTools += GitHubCreatePullRequestTool(pullRequests, sessionMessages)
             if (evolve != null) baseTools += evolve.tools()
+            // The management tool is a compiled tool like skill_manage; the
+            // tools it creates are dynamic and merge per-run instead.
+            if (generatedTools != null) baseTools += ToolManageTool(generatedTools)
             // P16: device-control tools hide themselves while the toggle is off.
             if (deviceControl != null) baseTools += deviceControl.tools()
             if (artifactLoader != null) {

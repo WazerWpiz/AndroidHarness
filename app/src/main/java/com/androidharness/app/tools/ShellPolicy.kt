@@ -13,9 +13,11 @@ object ShellPolicy {
     /**
      * [skillFolders] are installed skill and plugin folders outside the workspace. A command may read and run
      * what is inside them (cat, ls, grep, cp out of them, python3 script.py) but never change it.
+     * [generatedToolFolders] are the same carve-out for generated-tool folders: a generated tool's
+     * adapter runs its own script from its own folder, and nothing else.
      */
-    fun denyReason(command: String, workspaceRoot: File? = null, cwd: File? = null, skillFolders: Collection<File> = emptyList()): String? =
-        deny(command, workspaceRoot, cwd, SkillFolders(skillFolders))
+    fun denyReason(command: String, workspaceRoot: File? = null, cwd: File? = null, skillFolders: Collection<File> = emptyList(), generatedToolFolders: Collection<File> = emptyList()): String? =
+        deny(command, workspaceRoot, cwd, SkillFolders(skillFolders + generatedToolFolders))
 
     private fun deny(command: String, workspaceRoot: File?, cwd: File?, skill: SkillFolders): String? {
         val cmd = command.trim()

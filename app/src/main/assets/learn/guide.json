@@ -3359,13 +3359,19 @@
           "kind": "settings",
           "target": "SKILLS",
           "label": "Open Skills"
+        },
+        {
+          "kind": "settings",
+          "target": "GENERATED_TOOLS",
+          "label": "Open Generated tools"
         }
       ],
       "sources": [
         "ui/settings/SkillsScreen.kt",
         "skills/SkillParser.kt",
         "skills/SkillStore.kt",
-        "ui/chat/components/SkillsPickerSheet.kt"
+        "ui/chat/components/SkillsPickerSheet.kt",
+        "tools/GeneratedTools.kt"
       ],
       "keywords": ""
     },

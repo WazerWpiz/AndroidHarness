@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="generated_tools_title">Tool buatan agen</string>
+    <string name="generated_tools_description">Tool yang ditulis agen untuk dirinya sendiri, lengkap dengan skripnya.</string>
+    <string name="generated_tools_page_desc">Saat agen butuh kemampuan yang belum ada, ia menulis tool skrip kecil dan tool itu langsung masuk ke kotak peralatannya. Matikan atau hapus tool di sini. Tool hanya jalan di Code, tidak pernah di Chat atau automation, dan tidak pernah memakai kredensial atau akses khusus.</string>
+    <string name="generated_tools_empty">Belum ada tool buatan agen. Saat agen butuh kemampuan yang belum ada, ia akan menulisnya di sini.</string>
+    <string name="generated_tools_network">jaringan</string>
+    <string name="generated_tools_read_only">baca saja</string>
+    <string name="generated_tools_scope_global">global</string>
+    <string name="generated_tools_scope_project">proyek</string>
+    <string name="generated_tools_created">Dibuat %1$s · dari chat %2$s</string>
+    <string name="generated_tools_show_script">Lihat skrip</string>
+    <string name="generated_tools_hide_script">Sembunyikan skrip</string>
+    <string name="generated_tools_delete">Hapus</string>
+    <string name="generated_tools_delete_title">Hapus tool ini?</string>
+    <string name="generated_tools_delete_body">Hapus tool buatan agen %1$s? Agen tidak akan bisa lagi memakainya.</string>
+</resources>

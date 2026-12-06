@@ -67,6 +67,8 @@ class RunManager(
     private val providers: com.androidharness.app.data.ProviderRepository,
     /** MCP servers; tools are attached per run. Null in tests without MCP. */
     private val mcp: com.androidharness.app.tools.mcp.McpManager? = null,
+    /** Tools the agent wrote itself; attached per run, Code only. Null in tests. */
+    private val generatedTools: com.androidharness.app.tools.GeneratedToolStore? = null,
     private val repoMap: com.androidharness.app.repomap.RepoMapCache? = null,
     private val chatModels: com.androidharness.app.data.ChatModelRepository =
         com.androidharness.app.data.ChatModelRepository(settings, providers, sessions),
@@ -733,8 +735,15 @@ class RunManager(
                     chatInstructions = reasoningPrefs.chatInstructions,
                     maxIterations = maxIterations,
                     // Connected MCP servers ride into this run; a failing
-                    // server must never block the run itself.
-                    extraTools = if (conversation.isChat || runWorkspace is ChatWorkspaceFs) emptyList() else mcp?.activeTools(runWorkspace, loadedConfiguration, settings.settings.first().permissionMode, "$sid:$turnId").orEmpty(),
+                    // server must never block the run itself. Generated tools
+                    // ride the same way, but never into Chat, never into a
+                    // workspace without a shell, and never into an automation
+                    // run (automationRunId is set): only an interactive Code
+                    // run may use a tool the agent wrote itself. Subagent
+                    // continuations share this same merge, so they are covered.
+                    extraTools = if (conversation.isChat || runWorkspace is ChatWorkspaceFs || automationRunId != null) emptyList() else
+                        mcp?.activeTools(runWorkspace, loadedConfiguration, settings.settings.first().permissionMode, "$sid:$turnId").orEmpty() +
+                        (generatedTools?.activeTools(runWorkspace.shellRoot?.resolve(".harness/tools")).orEmpty()),
                     projectConfiguration = projectConfiguration,
                     pluginsApproved = projectToolsApproved,
                     resolveSubagentModel = modelResolver::resolve,
