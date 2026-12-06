@@ -37,8 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
@@ -76,15 +79,35 @@ internal fun MathBlock(tex: String) {
     var height by remember(tex) { mutableIntStateOf(64) }
     var measured by remember(tex) { mutableStateOf(false) }
     var failed by remember(tex) { mutableStateOf(false) }
-    LaunchedEffect(tex) {
+    // A WebView costs hundreds of ms to construct on Main. Create it only
+    // once this block is actually visible, so committing a reply with several
+    // formulas doesn't build them all in one composition pass. The latch
+    // never resets: scrolling away keeps the rendered view instead of
+    // rebuilding it on the way back.
+    // Visibility is checked with onGloballyPositioned + boundsInWindow:
+    // Modifier.onVisibilityChanged does not exist in foundation-layout
+    // 1.12.0 (the version pinned by BOM 2026.08.00) — verified against the
+    // AAR, so it cannot be used here.
+    var ready by remember(tex) { mutableStateOf(false) }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(tex, ready) {
+        if (!ready) return@LaunchedEffect
         delay(3_000)
         if (!measured) failed = true
     }
     Box(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .onGloballyPositioned { coords ->
+                if (!ready) {
+                    val bounds = coords.boundsInWindow()
+                    if (bounds.bottom > 0f && bounds.top < windowInfo.containerSize.height) {
+                        ready = true
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (failed) {
+        if (failed || !ready) {
             Text(tex, style = MaterialTheme.typography.bodyLarge)
         } else {
             SandboxedRenderView(
@@ -110,15 +133,28 @@ internal fun MermaidBlock(code: String) {
     var height by remember(code) { mutableIntStateOf(200) }
     var measured by remember(code) { mutableStateOf(false) }
     var failed by remember(code) { mutableStateOf(false) }
-    LaunchedEffect(code) {
+    // See MathBlock: defer the WebView until this block is actually visible
+    // so a reply with several diagrams doesn't build them all at commit.
+    var ready by remember(code) { mutableStateOf(false) }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(code, ready) {
+        if (!ready) return@LaunchedEffect
         delay(3_000)
         if (!measured) failed = true
     }
     Box(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .onGloballyPositioned { coords ->
+                if (!ready) {
+                    val bounds = coords.boundsInWindow()
+                    if (bounds.bottom > 0f && bounds.top < windowInfo.containerSize.height) {
+                        ready = true
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (failed) {
+        if (failed || !ready) {
             Text(code, style = MaterialTheme.typography.bodySmall)
         } else {
             SandboxedRenderView(

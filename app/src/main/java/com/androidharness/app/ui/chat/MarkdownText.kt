@@ -463,7 +463,17 @@ private fun MarkdownBlocks(
 ) {
     val imagesEnabled = LocalChatImagesEnabled.current
     var linkCards = 0
-    blocks.forEachIndexed { index, block -> key(index) {
+    // Key by content (plus an occurrence count for identical blocks) instead
+    // of index: when the stable/tail boundary moves during streaming, blocks
+    // keep their keys, so a committed WebView isn't disposed and rebuilt just
+    // because a block before it was inserted. All Block subtypes are data
+    // classes, so hashCode is content-based and stable across re-parses.
+    val keyCounts = mutableMapOf<Int, Int>()
+    blocks.forEachIndexed { index, block ->
+        val contentKey = block.hashCode()
+        val nth = keyCounts.getOrDefault(contentKey, 0)
+        keyCounts[contentKey] = nth + 1
+        key("$contentKey:$nth") {
         val live = index >= liveFrom
         val plain = live && block is Block.Paragraph && block.text.length > STREAM_INLINE_CAP
         androidx.compose.runtime.CompositionLocalProvider(LocalStreamFade provides live) {
