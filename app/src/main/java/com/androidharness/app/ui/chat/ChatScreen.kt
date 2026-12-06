@@ -642,6 +642,15 @@ private fun ChatScreenContent(
     var withdrawnDraft by remember(state.sessionId, state.currentTurnId) { mutableStateOf<String?>(null) }
     val lastLiveText = remember(state.sessionId, state.currentTurnId) { arrayOf("") }
     val liveChatText = if (state.conversation.isChat && state.busy) state.streamingText.orEmpty() else ""
+    // One pacer for the whole screen: the text actually on screen. The streaming
+    // item, the rumble cue and the preview links all read this same paced prefix,
+    // so the O(full text) work below only re-runs when the shown text moves
+    // (~30 reveals/second), not on every raw flush (~60/second). Keyed by the
+    // stream so a new answer starts pacing from the beginning, as before.
+    val pacedStreamingText = androidx.compose.runtime.key(state.streamingMessageId ?: state.currentTurnId) {
+        rememberPacedText(state.streamingText.orEmpty(),
+            live = state.conversation.isChat && state.busy && !state.streamingCommitted)
+    }
     val turnHasFinalAnswer = state.conversation.isChat && state.currentTurnId != null && state.messages.any {
         it.turnId == state.currentTurnId && it.role == Role.ASSISTANT && it.toolCalls.isEmpty() && it.text.isNotBlank()
     }
@@ -930,8 +939,8 @@ private fun ChatScreenContent(
             startAtSources = webPreviewUrl == null,
             workspace = fs,
             messages = state.messages,
-            additionalLinks = remember(state.streamingText) {
-                com.androidharness.app.core.WebResourceExtractor.extractUrls(state.streamingText.orEmpty())
+            additionalLinks = remember(pacedStreamingText) {
+                com.androidharness.app.core.WebResourceExtractor.extractUrls(pacedStreamingText)
             },
             browserController = viewModel.container.browser,
             agentActivity = latestBrowserActivity,
@@ -1837,21 +1846,29 @@ private fun ChatScreenContent(
                     state.messages.filter { it.turnId != null }.groupBy { it.turnId }
                         .mapValues { (_, messages) -> com.androidharness.app.agent.VerificationEvidence.collect(messages) }
                 }
+                // Parsed skill names survive commits: a plain HashMap written only
+                // inside the remember calculation below (not snapshot state, so
+                // not a backwards write and never a recomposition trigger).
+                // Only calls never seen before are parsed again.
+                val skillNameByCall = remember { HashMap<Pair<String, String>, String?>() }
                 val skillUsedByMessage = remember(state.messages) {
                     val map = HashMap<String, List<String>>()
                     for (m in state.messages) {
-                        if (m.role == Role.ASSISTANT && m.id != null) {
+                        val messageId = m.id
+                        if (m.role == Role.ASSISTANT && messageId != null) {
                             val skills = m.toolCalls
                                 .filter { it.name == "skill_view" }
                                 .mapNotNull { call ->
-                                    runCatching {
+                                    val cacheKey = messageId to call.argumentsJson
+                                    if (skillNameByCall.containsKey(cacheKey)) skillNameByCall[cacheKey]
+                                    else runCatching {
                                         kotlinx.serialization.json.Json.parseToJsonElement(call.argumentsJson)
                                             .jsonObject["name"]?.jsonPrimitive?.content
-                                    }.getOrNull()
+                                    }.getOrNull().also { skillNameByCall[cacheKey] = it }
                                 }
                                 .distinct()
                             if (skills.isNotEmpty()) {
-                                map[m.id] = skills
+                                map[messageId] = skills
                             }
                         }
                     }
@@ -1870,8 +1887,8 @@ private fun ChatScreenContent(
                 val rumbleBreath = rememberRumbleFlow(appSettings.rumbleStyle)
                 // Chat only: prose streaming in breathes one way, a rich visual being written another.
                 val flowing = state.conversation.isChat && state.busy && !state.streamingCommitted && !state.streamingText.isNullOrBlank()
-                val streamingVisual = flowing && remember(state.streamingText) {
-                    RichResponse.isBuildingVisual(ChatRichResponse.normalize(state.streamingText.orEmpty(), true))
+                val streamingVisual = flowing && remember(pacedStreamingText) {
+                    RichResponse.isBuildingVisual(ChatRichResponse.normalize(pacedStreamingText, true))
                 }
                 val rumbleFlowPhase = when {
                     !flowing || !appSettings.rumbleFlow || !appSettings.rumbleInChat -> null
@@ -2644,11 +2661,11 @@ private fun ChatScreenContent(
                                 val answerKey = if (state.conversation.isChat) "chat-$streamKey-answer" else "message-$streamKey-text"
                                 indexedItem(key = answerKey, contentType = ChatListContentType.AssistantText) {
                                     // Chat paces bursty chunks into a steady flow; Code shows output as it lands.
-                                    val shownText = if (state.conversation.isChat) rememberPacedText(streaming, live = !state.streamingCommitted) else streaming
+                                    val shownText = if (state.conversation.isChat) pacedStreamingText else streaming
                                     Column(if (state.conversation.isChat) Modifier.keepLiveHeight(!state.streamingCommitted, shownText.length) else Modifier) {
                                     AssistantText(
                                         chatImages = responseImages,
-                                        text = if (state.conversation.isChat) com.androidharness.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) else shownText,
+                                        text = if (state.conversation.isChat) remember(shownText, state.streamingCommitted) { com.androidharness.app.core.response.ChatRichResponse.normalize(shownText, !state.streamingCommitted) } else shownText,
                                         streaming = !state.streamingCommitted,
                                         onOpenUrl = { url ->
                                             webPreviewUrl = url
