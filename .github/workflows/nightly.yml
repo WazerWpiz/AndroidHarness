@@ -31,6 +31,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # App Store compliance guard (mjmirza/app-store-compliance): scans
+      # the project for Play Store rejection risks. Report-only — it never
+      # blocks the build (continue-on-error); the full report is uploaded
+      # as an artifact next to the APKs.
+      - name: App Store compliance guard (report-only)
+        continue-on-error: true
+        run: |
+          git clone --depth 1 https://github.com/mjmirza/app-store-compliance /tmp/app-store-compliance
+          bash /tmp/app-store-compliance/agent-os/hooks/app-store-compliance-guard.sh "$GITHUB_WORKSPACE" | tee compliance-guard.txt
+
+      - name: Upload compliance guard report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compliance-guard-report
+          path: compliance-guard.txt
+          retention-days: 30
+
       # P5: restore the ONE stable debug keystore so every APK carries the
       # same signature and installs as an update. A fresh random debug key
       # would force an uninstall on every device that already has the app.
