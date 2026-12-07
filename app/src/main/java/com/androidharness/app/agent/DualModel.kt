@@ -113,16 +113,30 @@ sealed interface DualModelWriterOutcome {
     data object Refused : DualModelWriterOutcome
     data object Unparseable : DualModelWriterOutcome
     data class Failed(val message: String) : DualModelWriterOutcome
+    /** The Writer says no file needs changing: the run answers directly, no chain. */
+    data object NoFile : DualModelWriterOutcome
 }
 
 object DualModelDecisions {
     fun decideWriterOutcome(result: Result<String>): DualModelWriterOutcome {
         val text = result.getOrElse { return DualModelWriterOutcome.Failed(it.message ?: "Writer failed") }
         if (text.isBlank()) return DualModelWriterOutcome.Failed("Writer returned no text")
+        if (isNoFile(text)) return DualModelWriterOutcome.NoFile
         if (DualModelRefusal.looksLikeRefusal(text)) return DualModelWriterOutcome.Refused
         val drafts = DualModelDraftParser.parse(text)
         return if (drafts.isEmpty()) DualModelWriterOutcome.Unparseable
         else DualModelWriterOutcome.Drafts(drafts)
+    }
+
+    /**
+     * Exactly one line "NO_FILE" (case-insensitive, one trailing period
+     * allowed): the Writer declares no file needs creating or changing.
+     * Anything longer — prose, an explanation, a draft — is not NO_FILE.
+     */
+    fun isNoFile(text: String): Boolean {
+        val trimmed = text.trim()
+        return trimmed.equals("NO_FILE", ignoreCase = true) ||
+            trimmed.equals("NO_FILE.", ignoreCase = true)
     }
 
     /**
@@ -164,7 +178,10 @@ object DualModelDecisions {
 object DualModelPrompts {
     fun writerSystem(): String = """
         You write code. You have no tools and cannot read or change any file.
-        Write the complete new content of every file the task needs, one fenced
+        If the request does not need to create or change any file at all — a greeting, a question, an explanation — reply with exactly one line:
+        NO_FILE
+        No code block, no explanation, nothing else.
+        Otherwise, write the complete new content of every file the task needs, one fenced
         code block per file. Before each block, write exactly one line:
         File: <workspace-relative path>
         Example:
@@ -174,7 +191,7 @@ object DualModelPrompts {
         ...
         ```
         Rules: full file content in each block, never a diff or a snippet;
-        never invent a path the user did not ask about; if the task is unclear,
+        never invent a path the user did not ask about; if the task needs a file but is unclear,
         write the most reasonable complete file and say so in one short line
         after the blocks. No preamble, no explanation before the first File line.
     """.trimIndent()
@@ -227,7 +244,9 @@ object DualModelPrompts {
         <complete new content of the file>
         ```
         One fenced block per file, full content in each block, no explanation
-        outside the blocks. Your previous reply was:
+        outside the blocks. If no file needs changing at all, reply with exactly
+        one line instead: NO_FILE
+        Your previous reply was:
         ${firstOutput.take(2_000)}
     """.trimIndent()
 

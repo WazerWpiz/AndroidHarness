@@ -143,6 +143,59 @@ class DualModelTest {
         assertEquals(DualModelWriterOutcome.Refused, run.outcome)
     }
 
+    @Test fun `NO_FILE variants map to the NoFile outcome`() {
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE")))
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("no_file.")))
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("  No_File\n")))
+        // Anything longer is not NO_FILE: prose stays Unparseable, a draft stays Drafts.
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE, here is why.")))
+        assertEquals(DualModelWriterOutcome.Drafts(listOf(DualModelDraft("a.kt", "one"))),
+            DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE\nFile: a.kt\n```kotlin\none\n```")))
+    }
+
+    @Test fun `NO_FILE is not retried`() = runBlocking {
+        var calls = 0
+        val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
+            calls++
+            Result.success("NO_FILE")
+        }
+        assertEquals(1, calls)
+        assertEquals(DualModelWriterOutcome.NoFile, run.outcome)
+    }
+
+    @Test fun `retry returning NO_FILE after unparseable ends as NoFile`() = runBlocking {
+        var calls = 0
+        val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
+            calls++
+            if (calls == 1) Result.success("Here is a plan with no code.")
+            else Result.success("NO_FILE")
+        }
+        assertEquals(2, calls)
+        assertEquals(DualModelWriterOutcome.NoFile, run.outcome)
+    }
+
+    @Test fun `writer system prompt offers the NO_FILE escape`() {
+        val prompt = DualModelPrompts.writerSystem()
+        assertTrue(prompt.contains("NO_FILE"))
+        assertTrue(prompt.contains("greeting"))
+    }
+
+    @Test fun `writer retry system offers the NO_FILE escape`() {
+        val prompt = DualModelPrompts.writerRetrySystem("some prose without code")
+        assertTrue(prompt.contains("NO_FILE"))
+    }
+
+    @Test fun `a normal file request still yields drafts for the full chain`() {
+        assertEquals(
+            DualModelWriterOutcome.Drafts(listOf(DualModelDraft("a.kt", "one"))),
+            DualModelDecisions.decideWriterOutcome(Result.success(
+                "File: a.kt\n```kotlin\none\n```")))
+    }
+
     @Test fun `writer retry system reminds the format and shows the failed output`() {
         val prompt = DualModelPrompts.writerRetrySystem("some prose without code")
         assertTrue(prompt.contains("File: <workspace-relative path>"))

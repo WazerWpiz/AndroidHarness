@@ -2102,9 +2102,17 @@ class ChatViewModel(
                 // the request exactly as typed. A Writer failure or refusal
                 // stops the run; an unreadable draft (after the retry) falls
                 // back to the Editor working alone, with a one-line notice;
-                // a Critic failure never blocks the run.
+                // a Critic failure never blocks the run. A Writer NO_FILE
+                // skips the chain entirely: the run answers as a normal
+                // single-model reply, as if the dual toggle were off.
                 var dualQueuedPromptId: String? = null
                 var dualAttribution: String? = null
+                // NO_FILE: set by the NoFile branch below to the single-model
+                // run (config, key, provider id). Null means the dual/trio
+                // chain ran, or dual was off.
+                var noFileConfig: ProviderConfig? = null
+                var noFileApiKey: String? = null
+                var noFileProviderId: String? = null
                 if (dualActive) {
                     val writerChoiceNow = writerChoice
                         ?: run { _state.update { it.copy(error = c.appContext.getString(R.string.ui_could_not_start_the_message)) }; return@launch }
@@ -2139,6 +2147,75 @@ class ChatViewModel(
                                     writerRun.rawText)))
                             dualQueuedPromptId = userMsgId
                             _state.update { it.copy(modeToast = c.appContext.getString(R.string.ui_dual_model_draft_unparseable)) }
+                        }
+                        com.androidharness.app.agent.DualModelWriterOutcome.NoFile -> {
+                            // The Writer says no file needs changing: this run
+                            // becomes a normal single-model reply, as if the
+                            // dual toggle were off. No Critic, no Editor, no
+                            // draft messages, no toast, no attribution.
+                            // Resolve the run model the single-model way
+                            // (dual-planning slots still apply when that
+                            // toggle is on; the dual branches are skipped).
+                            val singleProvider = when {
+                                s0.dualPlanning && s0.mode == AgentMode.PLAN && s0.planningProviderId != null ->
+                                    s0.providers.firstOrNull { it.id == s0.planningProviderId } ?: s0.activeProvider
+                                s0.dualPlanning && s0.mode == AgentMode.ACT && s0.executionProviderId != null ->
+                                    s0.providers.firstOrNull { it.id == s0.executionProviderId } ?: s0.activeProvider
+                                else -> s0.activeProvider
+                            } ?: run {
+                                _state.update { it.copy(error = c.appContext.getString(R.string.ui_no_provider_configured_add_one_from_the)) }
+                                return@launch
+                            }
+                            val singleModel = when {
+                                s0.dualPlanning && s0.mode == AgentMode.PLAN ->
+                                    s0.planningModel?.takeIf { it.isNotBlank() }
+                                        ?: s0.providers.firstOrNull { it.id == s0.planningProviderId }?.model
+                                        ?: singleProvider.model
+                                s0.dualPlanning && s0.mode == AgentMode.ACT ->
+                                    s0.executionModel?.takeIf { it.isNotBlank() }
+                                        ?: s0.providers.firstOrNull { it.id == s0.executionProviderId }?.model
+                                        ?: singleProvider.model
+                                else -> s0.activeModel?.takeIf { it.isNotBlank() } ?: singleProvider.model
+                            }
+                            val singleKey = if (singleProvider.id == com.androidharness.app.llm.HarnessProvider.ID) c.providers.harnessApiKey(s0.providers)
+                            else singleProvider.effectiveApiKey(c.providers.apiKey(singleProvider.id))
+                            if (singleKey.isBlank()) {
+                                _state.update { it.copy(error = c.appContext.getString(R.string.ui_provider_has_no_api_key_edit_it, (singleProvider.name).toString())) }
+                                return@launch
+                            }
+                            // Harness free-tier models live behind different wires per model; probe
+                            // once on first use, like the main flow does for the run model.
+                            if (singleProvider.id == com.androidharness.app.llm.HarnessProvider.ID &&
+                                c.providers.wire(singleModel) == null &&
+                                !com.androidharness.app.llm.HarnessProvider.isPooled(singleModel) &&
+                                c.providers.customModels(singleProvider.id).any { it.id == singleModel }
+                            ) {
+                                val learned = com.androidharness.app.llm.HarnessProvider.probeWire(
+                                    singleModel, c.providers.harnessApiKey(),
+                                )
+                                if (learned != null) {
+                                    c.providers.pinWire(singleModel, learned.name)
+                                    com.androidharness.app.llm.HarnessProvider.pins =
+                                        com.androidharness.app.llm.HarnessProvider.pins + (singleModel to learned.name)
+                                }
+                            }
+                            val singleEffective = singleProvider.copy(model = singleModel)
+                            val singleResolved = c.providers.resolveHarnessConfig(singleEffective)
+                            check(s0.sameModelAcrossChats || singleResolved.model == singleEffective.model) {
+                                c.appContext.getString(R.string.ui_this_chat_s_model_is_no_longer)
+                            }
+                            if (singleResolved.model != singleEffective.model && retryChoice == null) {
+                                when {
+                                    s0.dualPlanning && s0.mode == AgentMode.PLAN ->
+                                        c.settings.setPlanningModel(singleProvider.id, singleResolved.model)
+                                    s0.dualPlanning && s0.mode == AgentMode.ACT ->
+                                        c.settings.setExecutionModel(singleProvider.id, singleResolved.model)
+                                    else -> c.settings.setActiveModel(singleResolved.model)
+                                }
+                            }
+                            noFileConfig = singleEffective
+                            noFileApiKey = singleKey
+                            noFileProviderId = singleProvider.id
                         }
                         is com.androidharness.app.agent.DualModelWriterOutcome.Drafts -> {
                             var finalDrafts = writerOutcome.drafts
@@ -2204,19 +2281,27 @@ class ChatViewModel(
                     }
                 }
                 _state.update { it.copy(dualModelAttribution = dualAttribution) }
-                val localLimits = if (com.androidharness.app.local.LocalModelCatalog.isLocal(provider.id)) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.localModels.limits(provider.id.removePrefix(com.androidharness.app.local.LocalModelCatalog.PROVIDER_PREFIX)) }
+                // NO_FILE: the Writer said no file needs changing, so the run
+                // uses the single-model config resolved in the NoFile branch,
+                // and the user's own mode — not the forced ACT the Editor
+                // runs need. When the chain ran (or dual was off), everything
+                // below is exactly as before.
+                val runConfig = noFileConfig ?: effectiveConfig
+                val runApiKey = noFileApiKey ?: apiKey
+                val runMode = if (dualActive && noFileConfig == null) AgentMode.ACT
+                else if (s0.conversation.isChat) AgentMode.ACT else s0.mode
+                val limitsProviderId = noFileProviderId ?: provider.id
+                val localLimits = if (com.androidharness.app.local.LocalModelCatalog.isLocal(limitsProviderId)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.localModels.limits(limitsProviderId.removePrefix(com.androidharness.app.local.LocalModelCatalog.PROVIDER_PREFIX)) }
                 } else null
                 val sid = c.runManager.startRun(
                     sessionId = boundSession,
                     text = payload,
                     imageRefs = imageRefs,
-                    config = effectiveConfig,
-                    apiKey = apiKey,
+                    config = runConfig,
+                    apiKey = runApiKey,
                     permissionMode = s0.permissionMode,
-                    // The Editor needs its tools: a dual-model run always
-                    // executes in ACT mode, even from plan mode.
-                    mode = if (dualActive) AgentMode.ACT else if (s0.conversation.isChat) AgentMode.ACT else s0.mode,
+                    mode = runMode,
                     maxOutputTokens = localLimits?.output ?: s0.maxOutputTokens,
                     maxContextTokens = localLimits?.context ?: s0.maxContextTokens,
                     thinking = s0.thinkingLevel,
