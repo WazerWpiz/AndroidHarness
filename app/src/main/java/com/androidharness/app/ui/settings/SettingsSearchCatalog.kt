@@ -414,6 +414,13 @@ internal val settingsControlEntries: List<SettingsSearchEntry> = listOfNotNull(
         anchor = R.string.settings_search_mcp_title,
     ),
     SettingsSearchEntry(
+        R.string.zword_title,
+        R.string.zword_desc,
+        SettingsPage.MCP,
+        "zword reverse engineering decompile apk dex elf",
+        anchor = R.string.zword_title,
+    ),
+    SettingsSearchEntry(
         R.string.settings_search_add_workspace_title,
         R.string.settings_search_add_workspace_desc,
         SettingsPage.WORKSPACE,

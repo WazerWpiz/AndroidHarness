@@ -1320,6 +1320,8 @@ private fun McpSection(container: AppContainer, onOpenPlugins: () -> Unit, onOpe
         }
     }
 
+    ZwordSetupSection(container)
+
     if (showAdd) {
         McpAddDialog(container, onDismiss = { showAdd = false }, onManual = {
             showAdd = false

@@ -239,6 +239,10 @@ class McpManager(
     /** Server status snapshot for Settings; entries exist once a connect was attempted. */
     fun statusFor(name: String): McpServerStatus? = _statuses.value[name]
 
+    /** Tool names advertised by the live connection, empty when not connected. */
+    fun toolNames(name: String): List<String> =
+        synchronized(connections) { connections[name] }?.tools?.map { it.name } ?: emptyList()
+
     /** Per-workspace `.harness/mcp.json` configs (ecosystem-standard format). */
     fun configuration(workspace: WorkspaceFs): com.androidharness.app.config.HarnessConfig =
         configuration?.load(workspace) ?: com.androidharness.app.config.HarnessConfigLoader().load(workspace)
