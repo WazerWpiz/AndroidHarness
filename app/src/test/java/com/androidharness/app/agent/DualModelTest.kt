@@ -75,8 +75,10 @@ class DualModelTest {
         assertEquals(DualModelWriterOutcome.Drafts(listOf(DualModelDraft("a.kt", "one"))), drafts)
         assertEquals(DualModelWriterOutcome.Refused,
             DualModelDecisions.decideWriterOutcome(Result.success("Maaf, saya tidak bisa.")))
+        // Unparseable is now only a fenced block that does not parse, or long
+        // prose: short prose without a block is NoFile (prose fallback).
         assertEquals(DualModelWriterOutcome.Unparseable,
-            DualModelDecisions.decideWriterOutcome(Result.success("Here is a plan with no code at all.")))
+            DualModelDecisions.decideWriterOutcome(Result.success("```kotlin\nfun orphan() {}\n```")))
         assertEquals(DualModelWriterOutcome.Failed("boom"),
             DualModelDecisions.decideWriterOutcome(Result.failure(IllegalStateException("boom"))))
         assertTrue(DualModelDecisions.decideWriterOutcome(Result.success("   ")) is DualModelWriterOutcome.Failed)
@@ -115,7 +117,7 @@ class DualModelTest {
         val run = DualModelChain.runWriterWithRetry("sys",
             listOf(ChatMessage(role = Role.USER, text = "hi"))) { _, _ ->
             calls++
-            if (calls == 1) Result.success("Here is a plan with no code.")
+            if (calls == 1) Result.success("```kotlin\nfun orphan() {}\n```")
             else Result.success("File: a.kt\n```kotlin\none\n```")
         }
         assertEquals(2, calls)
@@ -127,7 +129,7 @@ class DualModelTest {
         var calls = 0
         val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
             calls++
-            Result.success("Still no code here.")
+            Result.success("```kotlin\nfun orphan() {}\n```")
         }
         assertEquals(2, calls)
         assertEquals(DualModelWriterOutcome.Unparseable, run.outcome)
@@ -150,11 +152,58 @@ class DualModelTest {
             DualModelDecisions.decideWriterOutcome(Result.success("no_file.")))
         assertEquals(DualModelWriterOutcome.NoFile,
             DualModelDecisions.decideWriterOutcome(Result.success("  No_File\n")))
-        // Anything longer is not NO_FILE: prose stays Unparseable, a draft stays Drafts.
-        assertEquals(DualModelWriterOutcome.Unparseable,
+        // Anything longer than the exact line is not the exact-line NO_FILE,
+        // but short prose is NoFile through the prose fallback, not
+        // Unparseable; only long prose stays Unparseable. A draft stays Drafts.
+        assertEquals(DualModelWriterOutcome.NoFile,
             DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE, here is why.")))
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE, here is why. " + "x".repeat(500))))
         assertEquals(DualModelWriterOutcome.Drafts(listOf(DualModelDraft("a.kt", "one"))),
             DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE\nFile: a.kt\n```kotlin\none\n```")))
+    }
+
+    @Test fun `short prose without a code block or File line is NoFile, the two real phone cases`() {
+        // Real Writer replies from Kazaya's phone (2026-12-07): both used to
+        // fall to Unparseable + raw dump; both are now NoFile.
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("Saya adalah model AI dari freeapillm.com")))
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("Hi! How can I help you? 😊")))
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("Here is a plan with no code at all.")))
+        // Boundary: 499 chars of prose is NoFile, 500 chars stays Unparseable.
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("x".repeat(499))))
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("x".repeat(500))))
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("This is a long explanation. ".repeat(20))))
+        // A File: or Path: line with no block is a failed draft attempt, not prose.
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("File: a.kt")))
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("Path: a.kt")))
+        // A fenced block that does not parse stays Unparseable.
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success("```kotlin\nfun orphan() {}\n```")))
+        // The fallback never swallows a real draft, a refusal, or exact NO_FILE.
+        assertEquals(DualModelWriterOutcome.Drafts(listOf(DualModelDraft("a.kt", "one"))),
+            DualModelDecisions.decideWriterOutcome(Result.success("File: a.kt\n```kotlin\none\n```")))
+        assertEquals(DualModelWriterOutcome.Refused,
+            DualModelDecisions.decideWriterOutcome(Result.success("Maaf, saya tidak bisa.")))
+        assertEquals(DualModelWriterOutcome.NoFile,
+            DualModelDecisions.decideWriterOutcome(Result.success("NO_FILE")))
+    }
+
+    @Test fun `prose NoFile is not retried`() = runBlocking {
+        var calls = 0
+        val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
+            calls++
+            Result.success("Hi! How can I help you? 😊")
+        }
+        assertEquals(1, calls)
+        assertEquals(DualModelWriterOutcome.NoFile, run.outcome)
     }
 
     @Test fun `NO_FILE is not retried`() = runBlocking {
@@ -171,7 +220,7 @@ class DualModelTest {
         var calls = 0
         val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
             calls++
-            if (calls == 1) Result.success("Here is a plan with no code.")
+            if (calls == 1) Result.success("```kotlin\nfun orphan() {}\n```")
             else Result.success("NO_FILE")
         }
         assertEquals(2, calls)

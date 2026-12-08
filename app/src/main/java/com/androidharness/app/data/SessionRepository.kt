@@ -52,6 +52,13 @@ internal fun clampForStorage(s: String, max: Int = MAX_PERSISTED_FIELD_CHARS): S
 class SessionRepository(
     private val db: AppDatabase,
     private val images: ImageStore? = null,
+    /**
+     * Session-memory trace (Part A): one JSONL file per session with
+     * prompts, answers, tool calls, edits, approvals and tokens.
+     * Null in tests and when tracing is off — every hook below is a
+     * no-op then, and recording never throws into the chat path.
+     */
+    val traceRecorder: com.androidharness.app.sessionmemory.SessionTraceRecorder? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val toolCallList = ListSerializer(ToolCallData.serializer())
@@ -308,7 +315,7 @@ class SessionRepository(
         db.dao().touchSession(sessionId, System.currentTimeMillis())
         if (firstChatTitle != null) db.dao().updateSession(sessionId, firstChatTitle, System.currentTimeMillis())
         id
-    }
+    }.also { traceRecorder?.recordMessage(sessionId, message) }
 
     suspend fun messageExists(messageId: String): Boolean = db.dao().messageExists(messageId)
 
@@ -757,6 +764,9 @@ class SessionRepository(
             )
         }
         db.dao().upsertSessionFileChange(merged)
+        // Session-memory trace (Part A): the one file-edit line per edit.
+        // recordFileEdit fires for the same edit, so only this hook records.
+        traceRecorder?.recordFileEdit(sessionId, relPath, added, removed)
     }
 
     private fun gzip(text: String): ByteArray {

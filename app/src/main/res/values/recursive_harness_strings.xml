@@ -101,4 +101,8 @@
     <string name="recursive_harness_lessons_empty" translatable="false">No lessons yet. Regenerate an answer, rewind, or correct a memory twice and it appears here.</string>
     <string name="recursive_harness_lessons_used" translatable="false">Used in %1$d candidates · promoted with %2$d</string>
     <string name="recursive_harness_lessons_signals" translatable="false">%1$d signals recorded · %2$d lessons</string>
+    <string name="recursive_harness_pending_lessons_title" translatable="false">Lessons to review</string>
+    <string name="recursive_harness_pending_lessons_description" translatable="false">Taken from recent sessions that used tools. Approve only what is true — an approved lesson is read by the proposer, a rejected one is discarded.</string>
+    <string name="recursive_harness_pending_lesson_from" translatable="false">Session %1$s · %2$s</string>
+    <string name="recursive_harness_pending_reject" translatable="false">Reject</string>
 </resources>

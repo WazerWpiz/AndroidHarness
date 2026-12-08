@@ -153,6 +153,32 @@ class LessonStore(private val file: File) {
     }
 
     /**
+     * A session lesson the person approved (Part A, session memory):
+     * model-written, so it is validated with the same safety net as
+     * the templated lessons, and skipped when the same text is
+     * already a lesson. Returns the saved lesson, or null when the
+     * text was blank, unsafe, or a duplicate. It expires like any
+     * other lesson and is read by the proposer through the existing
+     * [lessonsForProposer] path — no second store, no second path.
+     */
+    @Synchronized
+    fun addSessionLesson(text: String, sessionId: String, now: Long = System.currentTimeMillis()): Lesson? {
+        val clean = text.replace('\n', ' ').replace(Regex("\\s+"), " ")
+            .trim().take(MAX_SESSION_LESSON_CHARS)
+        if (clean.isBlank()) return null
+        runCatching { validateLessonText(clean) }.onFailure { return null }
+        val current = snapshot()
+        if (current.lessons.any { it.text.equals(clean, ignoreCase = true) }) return null
+        val lesson = Lesson(
+            id = "lesson-session-" + java.util.UUID.randomUUID().toString().take(8),
+            family = LessonFamily.GENERAL, targetMemoryId = sessionId,
+            text = clean, count = 1, firstSeenAt = now, lastSeenAt = now,
+        )
+        write(current.copy(lessons = current.lessons + lesson), now)
+        return lesson
+    }
+
+    /**
      * The one hand-written seed lesson (P15): a Gradle daemon
      * warning about environment variables is not a build failure —
      * only a non-zero exit code is. Verified in the P13 run, where
@@ -253,6 +279,8 @@ class LessonStore(private val file: File) {
         const val MAX_FOR_PROPOSER = 5
         /** Days after last sight or last use before a lesson expires. */
         const val MAX_AGE_DAYS = 30
+        /** Chars kept in a model-written session lesson. */
+        const val MAX_SESSION_LESSON_CHARS = 280
         const val MAX_AGE_MS = MAX_AGE_DAYS * 24L * 60 * 60 * 1000
         const val SEED_LESSON_ID = "seed-daemon-warning"
         const val SEED_LESSON_TEXT =

@@ -118,14 +118,50 @@ sealed interface DualModelWriterOutcome {
 }
 
 object DualModelDecisions {
+    /**
+     * A Writer reply is short prose, not a broken draft, when it is under
+     * this many characters (trimmed). The two real cases from Kazaya's phone
+     * (2026-12-07) are far shorter: "Saya adalah model AI dari
+     * freeapillm.com" (39) and "Hi! How can I help you? 😊" (26).
+     */
+    const val MAX_PROSE_NOFILE_CHARS = 500
+
+    /** A line that starts a file draft ("File: ..." / "Path: ..."), case-insensitive. */
+    private val fileLineStart = Regex("^(?:file|path)\\s*:", RegexOption.IGNORE_CASE)
+
     fun decideWriterOutcome(result: Result<String>): DualModelWriterOutcome {
         val text = result.getOrElse { return DualModelWriterOutcome.Failed(it.message ?: "Writer failed") }
         if (text.isBlank()) return DualModelWriterOutcome.Failed("Writer returned no text")
         if (isNoFile(text)) return DualModelWriterOutcome.NoFile
         if (DualModelRefusal.looksLikeRefusal(text)) return DualModelWriterOutcome.Refused
         val drafts = DualModelDraftParser.parse(text)
-        return if (drafts.isEmpty()) DualModelWriterOutcome.Unparseable
-        else DualModelWriterOutcome.Drafts(drafts)
+        if (drafts.isNotEmpty()) return DualModelWriterOutcome.Drafts(drafts)
+        return if (isShortProse(text)) DualModelWriterOutcome.NoFile
+        else DualModelWriterOutcome.Unparseable
+    }
+
+    /**
+     * Short prose with no fenced code block and no File:/Path: line: the
+     * Writer answered in words instead of writing a file — a greeting, an
+     * identity statement, a short answer. That is not a broken draft, so it
+     * is NoFile, not Unparseable: the run answers directly as a normal
+     * single-model reply, with no retry, no raw dump, and no Critic/Editor
+     * chain. A fenced block that failed to parse, a File: line with no
+     * block, or long prose (>= [MAX_PROSE_NOFILE_CHARS] chars) stay
+     * Unparseable: the Writer tried to write a file and failed, so the
+     * single retry still applies.
+     *
+     * Honest limit: a Writer that writes a prose explanation without code
+     * for a real file task also lands here — but today that case ends in
+     * Editor-alone with no draft, so capability does not shrink, only the
+     * display gets cleaner.
+     */
+    fun isShortProse(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.length >= MAX_PROSE_NOFILE_CHARS) return false
+        if (trimmed.contains("```")) return false
+        if (trimmed.lines().any { fileLineStart.containsMatchIn(it.trim()) }) return false
+        return true
     }
 
     /**

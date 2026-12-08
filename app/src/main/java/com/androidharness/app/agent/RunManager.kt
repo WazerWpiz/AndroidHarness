@@ -73,6 +73,10 @@ class RunManager(
     private val chatModels: com.androidharness.app.data.ChatModelRepository =
         com.androidharness.app.data.ChatModelRepository(settings, providers, sessions),
     private val canRun: suspend () -> Boolean = { true },
+    /** Session-memory trace (Part A): null in tests; every hook is a no-op then. */
+    private val sessionTrace: com.androidharness.app.sessionmemory.SessionTraceRecorder? = null,
+    /** Called, off the run path, when a run's job completes (extraction trigger). */
+    private val onRunFinished: ((String) -> Unit)? = null,
 ) {
 
     val controls = TaskControlStore(java.io.File(context.filesDir, "task-controls"))
@@ -860,6 +864,10 @@ class RunManager(
         }
         job.invokeOnCompletion {
             synchronized(lock) { if (jobs[sid] === job) jobs.remove(sid) }
+            // Session memory (Part A): the run is over and its trace lines
+            // are persisted; lesson extraction runs in the background from
+            // here and never blocks this completion.
+            runCatching { onRunFinished?.invoke(sid) }
             val ended = end ?: return@invokeOnCompletion
             if (record.automationRunId != null) return@invokeOnCompletion
             val successor = appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -1206,7 +1214,12 @@ class RunManager(
             if (fingerprint != null && RemotePromptIdentity.approval(pending) != fingerprint) return false
             if (!live.compareAndSet(current, current.copy(pendingApproval = null))) continue
             if (allow && remember) synchronized(lock) { grantStore.remember(sessionId, pending.grantKey) }
-            return pending.response.complete(allow)
+            val resolved = pending.response.complete(allow)
+            // Session-memory trace (Part A): the approval decision, once resolved.
+            if (resolved) sessionTrace?.recordApproval(
+                sessionId, if (allow) "tool_approved" else "tool_denied", pending.call.name,
+            )
+            return resolved
         }
     }
 

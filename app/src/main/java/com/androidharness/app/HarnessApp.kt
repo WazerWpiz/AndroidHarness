@@ -212,7 +212,11 @@ class AppContainer(val appContext: Context) {
     val images = ImageStore(appContext)
     /** On-device text reading for models that cannot see images. */
     val imageText = com.androidharness.app.data.ImageText(images)
-    val sessions = SessionRepository(db, images)
+    /** Session-memory trace (Part A): one JSONL file per session, under filesDir/session-traces. */
+    val sessionTraceRecorder = com.androidharness.app.sessionmemory.SessionTraceRecorder(
+        java.io.File(appContext.filesDir, "session-traces"),
+    )
+    val sessions = SessionRepository(db, images, traceRecorder = sessionTraceRecorder)
     val memory = com.androidharness.app.data.MemoryRepository(db, settings)
     val chatModels = com.androidharness.app.data.ChatModelRepository(settings, providers, sessions)
     suspend fun startChatAgent(profile: com.androidharness.app.data.ChatAgentProfile): String {
@@ -240,6 +244,22 @@ class AppContainer(val appContext: Context) {
     // Genome data lives in app storage, not the project: it describes the harness, not a workspace.
     val evolveHost = com.androidharness.app.evolve.EvolveHost.at(java.io.File(appContext.filesDir, "evolve"))
         .also { host -> host.modelCaller = com.androidharness.app.evolve.AppModelCaller(this, host::settings) }
+    /**
+     * Session memory (Part A). Lazy: a user who never has a tool-using
+     * run pays nothing. The coordinator owns extraction and review;
+     * approved lessons land in the evolve host's LessonStore and are
+     * reused through the existing P15 proposer path.
+     */
+    val sessionMemory by lazy {
+        com.androidharness.app.sessionmemory.SessionMemoryCoordinator(
+            recorder = sessionTraceRecorder,
+            pendingStore = com.androidharness.app.sessionmemory.PendingLessonStore.at(
+                java.io.File(appContext.filesDir, "session-traces"),
+            ),
+            lessonStore = evolveHost.lessonStore,
+            modelCaller = { evolveHost.modelCaller },
+        )
+    }
     val checkpoints = CheckpointStore(db.dao(), fileHistory)
 
     val todoStore = TodoStore()
@@ -509,6 +529,8 @@ class AppContainer(val appContext: Context) {
         chatModels = chatModels,
         generatedTools = generatedTools,
         canRun = runtimePolicy::canRun,
+        sessionTrace = sessionTraceRecorder,
+        onRunFinished = { sid -> sessionMemory.onRunFinished(sid) },
     )
     val githubRepositories = com.androidharness.app.github.GitHubWorkspaces(this)
     val automation = com.androidharness.app.automation.AutomationManager(this)

@@ -2538,6 +2538,8 @@ class ChatViewModel(
     /** Approve the plan produced by a PLAN-mode run and execute it. */
     fun executePendingPlan() {
         val sid = sessionId ?: return
+        // Session-memory trace (Part A): the plan was approved.
+        c.sessions.traceRecorder?.recordApproval(sid, "plan_approved")
         c.runManager.clearPendingPlan(sid)
         _state.update { it.copy(mode = AgentMode.ACT, pendingPlan = null).withCurrentAction() }
         startRun("The plan above is approved. Execute it step by step now.")
@@ -2698,6 +2700,8 @@ class ChatViewModel(
 
     fun discardPendingPlan() {
         val sid = sessionId ?: return
+        // Session-memory trace (Part A): the plan was discarded.
+        c.sessions.traceRecorder?.recordApproval(sid, "plan_discarded")
         c.runManager.clearPendingPlan(sid)
         // Clear the persisted copy on this scope: the plan-seeding collector
         // shares it, so the card cannot be resurrected by a session switch.

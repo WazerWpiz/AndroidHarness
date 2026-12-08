@@ -66,6 +66,7 @@ import com.androidharness.app.evolve.LastRun
 import com.androidharness.app.evolve.Lesson
 import com.androidharness.app.evolve.ManualPromoteDecision
 import com.androidharness.app.evolve.PromotionGate
+import com.androidharness.app.sessionmemory.PendingLesson
 import com.androidharness.app.evolve.manualPromoteDecision
 import com.androidharness.app.evolve.showManualPromote
 import com.androidharness.app.evolve.RealProjectEvaluator
@@ -150,6 +151,10 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
     // been recorded in total, so recording is visible even before
     // any signal repeats enough to become a lesson.
     var signalCount by remember { mutableStateOf(0L) }
+    // Pending lessons (Part A, session memory): extracted from
+    // sessions that used tools, waiting for approve/reject here.
+    // Nothing pending is read by the proposer.
+    var pendingLessons by remember { mutableStateOf<List<PendingLesson>>(emptyList()) }
     // Archive rows expand in place (P13): the collapsed row shows the
     // label and score; the detail lines appear on tap.
     var expandedEntryId by remember { mutableStateOf<String?>(null) }
@@ -227,6 +232,7 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
             usageToday = usageStore.today()
             lessons = host.lessonStore.activeLessons()
             signalCount = host.lessonStore.totalSignals()
+            pendingLessons = container.sessionMemory.pendingLessons()
         }
     }
 
@@ -595,6 +601,63 @@ internal fun RecursiveHarnessSection(container: AppContainer) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Pending lessons (Part A, session memory): extracted
+                // from sessions that used tools, shown here for review
+                // in the same card as the approved lessons. Approve
+                // saves into the LessonStore; reject discards. Nothing
+                // pending is ever read by the proposer.
+                if (pendingLessons.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.recursive_harness_pending_lessons_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.recursive_harness_pending_lessons_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    pendingLessons.forEach { pending ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(pending.text, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                context.getString(
+                                    R.string.recursive_harness_pending_lesson_from,
+                                    pending.sessionId.take(8),
+                                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(pending.createdAt)),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                container.sessionMemory.approveLesson(pending.id)
+                                            }
+                                            refresh()
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.ui_approve))
+                                }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                container.sessionMemory.rejectLesson(pending.id)
+                                            }
+                                            refresh()
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.recursive_harness_pending_reject))
+                                }
+                            }
+                        }
+                    }
+                }
                 if (lessons.isEmpty()) {
                     Text(
                         stringResource(R.string.recursive_harness_lessons_empty),
