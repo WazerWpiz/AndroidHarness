@@ -84,6 +84,57 @@ class DualModelTest {
         assertTrue(DualModelDecisions.decideWriterOutcome(Result.success("   ")) is DualModelWriterOutcome.Failed)
     }
 
+    @Test fun `draft over the cap is discarded whole, never truncated`() {
+        val big = "x".repeat(DualModelDraftParser.MAX_CONTENT_CHARS + 1)
+        assertTrue(DualModelDraftParser.parse("File: a.kt\n```kotlin\n$big\n```").isEmpty())
+        // Exactly at the cap still parses, in full.
+        val atCap = "x".repeat(DualModelDraftParser.MAX_CONTENT_CHARS)
+        assertEquals(listOf(DualModelDraft("a.kt", atCap)),
+            DualModelDraftParser.parse("File: a.kt\n```kotlin\n$atCap\n```"))
+    }
+
+    @Test fun `one oversized draft poisons the whole reply, good drafts are not kept silently`() {
+        val big = "x".repeat(DualModelDraftParser.MAX_CONTENT_CHARS + 1)
+        val text = "File: a.kt\n```kotlin\none\n```\nFile: b.kt\n```kotlin\n$big\n```"
+        assertTrue(DualModelDraftParser.parse(text).isEmpty())
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success(text)))
+    }
+
+    @Test fun `oversized draft yields Unparseable, not a truncated draft`() {
+        val big = "x".repeat(DualModelDraftParser.MAX_CONTENT_CHARS + 1)
+        assertEquals(DualModelWriterOutcome.Unparseable,
+            DualModelDecisions.decideWriterOutcome(Result.success(
+                "File: a.kt\n```kotlin\n$big\n```")))
+    }
+
+    @Test fun `oversized draft carries a too-large warning naming the path and size`() {
+        val big = "x".repeat(DualModelDraftParser.MAX_CONTENT_CHARS + 1)
+        val warning = DualModelDraftParser.oversizedWarning(
+            "File: a.kt\n```kotlin\n$big\n```")
+        assertNotNull(warning)
+        assertTrue(warning!!.contains("a.kt"))
+        assertTrue(warning.contains("100001"))
+        assertTrue(warning.contains("100000"))
+        assertTrue(warning.contains("draft discarded"))
+        assertTrue(warning.contains("not truncated"))
+        // A normal reply carries no warning.
+        assertNull(DualModelDraftParser.oversizedWarning("File: a.kt\n```kotlin\none\n```"))
+    }
+
+    @Test fun `writer retry on oversized draft ends unparseable with the too-large warning first`() = runBlocking {
+        var calls = 0
+        val big = "x".repeat(DualModelDraftParser.MAX_CONTENT_CHARS + 1)
+        val run = DualModelChain.runWriterWithRetry("sys", emptyList()) { _, _ ->
+            calls++
+            Result.success("File: a.kt\n```kotlin\n$big\n```")
+        }
+        assertEquals(2, calls)
+        assertEquals(DualModelWriterOutcome.Unparseable, run.outcome)
+        assertTrue(run.rawText.startsWith("[draft too large:"))
+        assertTrue(run.rawText.contains("a.kt"))
+    }
+
     @Test fun `shortName drops the provider prefix`() {
         assertEquals("free", DualModelDecisions.shortName("kilo-auto/free"))
         assertEquals("gpt-4o", DualModelDecisions.shortName("gpt-4o"))

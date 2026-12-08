@@ -201,17 +201,23 @@ class EvolutionRunner(
         // A 3-seed aggregate carries the seed-1 task list, so it is the
         // parent's seed-1 report too — reuse it instead of re-evaluating.
         cachedReport(parent.id, listOf(1, 2, 3))?.let { return it }
-        // When the roles fall back to the app's active model there is no
-        // stable pin, so the cache above can never hit — but a stored
-        // 3-seed aggregate is still this genome's best report (it was
-        // produced by the same caller in an earlier generation), and
-        // re-evaluating would overwrite it with a 1-seed report. Reuse
-        // it. When pins ARE configured, a mismatch means the model
-        // changed, and the parent is re-evaluated fresh instead.
+        // When a role falls back to the app's active model there is no
+        // stable pin for that role, so the cache above can never hit —
+        // but a stored 3-seed aggregate is still reusable when it can
+        // be proven to come from the model that would evaluate now:
+        // its model pin must equal the configured worker pin
+        // ("live/<providerId>/<model>"). A stored report from another
+        // model — or from an unconfigured worker, whose active model
+        // cannot be checked at all — is never reused as this run's
+        // baseline: the parent is re-evaluated fresh instead, so
+        // switching the active model between runs cannot silently
+        // keep the old model's report as the baseline.
         if (expectedWorkerPin() == null || expectedCriticPin() == null) {
+            val workerPin = expectedWorkerPin()
             store.report(parent.id)?.takeIf {
                 it.valid && it.suiteId == resolvedSuite.suiteId &&
-                    it.suiteVersion == LiveEvaluator.SUITE_VERSION && it.seeds == listOf(1, 2, 3)
+                    it.suiteVersion == LiveEvaluator.SUITE_VERSION && it.seeds == listOf(1, 2, 3) &&
+                    workerPin != null && it.modelPin == workerPin
             }?.let { return it }
         }
         val dir = File(workDir, "parent-seed1-${parent.id}").apply { mkdirs() }

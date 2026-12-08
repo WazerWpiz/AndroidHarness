@@ -46,8 +46,39 @@ object DualModelDraftParser {
     private val pathToken = Regex("[\\w\\-.]+(?:/[\\w\\-.]+)+\\.[A-Za-z0-9]+")
     private val pathComment = Regex("^(?://|#|<!--)\\s*[Pp]ath\\s*:\\s*(.+?)\\s*(?:-->)?\\s*$")
 
+    /**
+     * Parses Writer/Critic replies into drafts. A draft whose content exceeds
+     * [MAX_CONTENT_CHARS] is discarded whole — never truncated: a truncated
+     * draft would reach the Editor as if it were the complete file, and the
+     * file tail would be silently overwritten. One oversized draft poisons
+     * the whole reply (no drafts at all), so the caller falls back to the
+     * Unparseable path — one Writer retry, then the Editor working alone
+     * from the file on disk — instead of applying a partial set with one
+     * file silently missing. See [oversizedWarning] for the visible warning.
+     */
     fun parse(text: String): List<DualModelDraft> {
+        val (drafts, oversized) = scan(text)
+        return if (oversized.isEmpty()) drafts else emptyList()
+    }
+
+    /**
+     * Bracketed warning for a reply that contained a draft too large to use,
+     * in the codebase's `[truncated N chars of X]` marker style (see
+     * ContextHygiene, MemoryNotes). Null when no draft exceeds the cap. The
+     * oversized draft is discarded, not truncated, so the warning — not a
+     * partial file — is what the user sees.
+     */
+    fun oversizedWarning(text: String): String? {
+        val oversized = scan(text).oversized
+        if (oversized.isEmpty()) return null
+        val detail = oversized.joinToString("; ") { (path, length) -> "$path ($length chars)" }
+        return "[draft too large: $detail, over the $MAX_CONTENT_CHARS-char limit; draft discarded, not truncated]"
+    }
+
+    /** One scan of the fenced blocks: usable drafts plus oversized paths. */
+    private fun scan(text: String): ScanResult {
         val drafts = mutableListOf<DualModelDraft>()
+        val oversized = mutableListOf<Pair<String, Int>>()
         val seen = mutableSetOf<String>()
         for (match in fence.findAll(text)) {
             if (drafts.size >= MAX_DRAFTS) break
@@ -67,12 +98,18 @@ object DualModelDraftParser {
                 }
             }
             val clean = path ?: continue
-            val body = content.trim().take(MAX_CONTENT_CHARS)
+            val body = content.trim()
+            if (body.length > MAX_CONTENT_CHARS) {
+                oversized += clean to body.length
+                continue
+            }
             if (body.isEmpty() || !seen.add(clean)) continue
             drafts += DualModelDraft(clean, body)
         }
-        return drafts
+        return ScanResult(drafts, oversized)
     }
+
+    private data class ScanResult(val drafts: List<DualModelDraft>, val oversized: List<Pair<String, Int>>)
 
     /** Workspace-relative path, or null when the raw value cannot be a target. */
     fun cleanPath(raw: String): String? {
@@ -195,15 +232,19 @@ object DualModelDecisions {
         return if (ok) DualModelCriticOutcome.Approved else DualModelCriticOutcome.Unusable
     }
 
-    /** Critic drafts replace the Writer's draft for the same path; untouched paths keep the Writer's. */
+    /**
+     * Critic drafts replace the Writer's draft for the same path; untouched paths keep the Writer's.
+     * A correction for a path the Writer never drafted is dropped: the Critic reviews drafts,
+     * it cannot invent a new target file — those drafts would otherwise reach the Editor as
+     * final targets and trio mode could create a file nobody asked for.
+     */
     fun mergeDrafts(original: List<DualModelDraft>, corrected: List<DualModelDraft>): List<DualModelDraft> {
         val byPath = original.associateBy { it.path }.toMutableMap()
-        val order = original.map { it.path }.toMutableList()
         for (draft in corrected) {
-            if (draft.path !in byPath) order += draft.path
+            if (draft.path !in byPath) continue
             byPath[draft.path] = draft
         }
-        return order.take(DualModelDraftParser.MAX_DRAFTS).mapNotNull { byPath[it] }
+        return original.map { it.path }.take(DualModelDraftParser.MAX_DRAFTS).mapNotNull { byPath[it] }
     }
 
     /** Short model name for the "written by / applied by" label. */
@@ -421,7 +462,20 @@ object DualModelChain {
         }
         val retry = call(DualModelPrompts.writerRetrySystem(firstText), messages)
         val retryText = retry.getOrNull().orEmpty()
-        return DualModelWriterRun(DualModelDecisions.decideWriterOutcome(retry), retryText)
+        val retryOutcome = DualModelDecisions.decideWriterOutcome(retry)
+        return DualModelWriterRun(retryOutcome, withOversizeWarning(retryOutcome, retryText))
+    }
+
+    /**
+     * When the final Writer attempt failed because a draft was too large, the
+     * warning goes first in the raw text the chat shows for an unreadable
+     * draft — otherwise the user would only see the start of a huge code
+     * dump and never learn the draft was discarded for its size.
+     */
+    private fun withOversizeWarning(outcome: DualModelWriterOutcome, rawText: String): String {
+        if (outcome !is DualModelWriterOutcome.Unparseable) return rawText
+        val warning = DualModelDraftParser.oversizedWarning(rawText) ?: return rawText
+        return "$warning\n\n$rawText"
     }
 
     suspend fun runCritic(

@@ -455,6 +455,106 @@ class EvolutionRunnerTest {
         assertEquals(afterFirst, baselineWorkerCalls)
     }
 
+    /**
+     * A stored 3-seed aggregate for [parent] in the lite suite, as if the
+     * parent aced every live task under [pin]: 16 passing tasks, so a
+     * candidate scored by the correct worker ties it at 1 seed and is
+     * screened out without a confirmation (which would re-evaluate the
+     * parent on seeds 2 and 3 and hide whether the seed-1 baseline was
+     * reused or re-evaluated).
+     */
+    private fun storedParentAggregate(parent: Genome, pin: String): EvalReport {
+        val tasks = (1..16).map { i ->
+            TaskResult(taskId = "live-$i", passed = true, status = TaskStatus.PASS, holdout = i <= 4)
+        }
+        return EvalReport(
+            genomeId = parent.id,
+            suiteId = "evolve-live-v1-lite",
+            suiteVersion = LiveEvaluator.SUITE_VERSION,
+            seeds = listOf(1, 2, 3),
+            tasks = tasks,
+            successRate = 1.0,
+            holdoutScore = 1.0,
+            meanPassedTasks = 16.0,
+            modelPin = pin,
+            criticPin = "fake/critic",
+            valid = true,
+        )
+    }
+
+    /** A caller that proposes one verify-line candidate and counts worker calls made under the parent. */
+    private fun parentCountingCaller(parent: Genome, baselineWorkerCalls: () -> Unit): FakeModelCaller =
+        FakeModelCaller(
+            proposerGenome = { _ ->
+                parent.copy(
+                    label = "gen-verify",
+                    hypothesis = "A verify line.",
+                    instructions = parent.instructions + "Verify before claiming done: run the checks and quote their evidence.",
+                    proposerNotes = "Evidence: the candidate scores the same as the parent.",
+                )
+            },
+            workerSystem = { system, user ->
+                if ("(no instructions)" in system) baselineWorkerCalls()
+                FakeModelCaller.correctWorker()(user)
+            },
+        )
+
+    @Test
+    fun `the fallback reuses a stored 3-seed parent report when its model pin matches the configured worker`() = runBlocking {
+        val host = EvolveHost.at(root)
+        // The worker is configured but the critic is not, so the
+        // strict cache can never hit and the fallback branch decides.
+        host.updateSettings(host.settings.copy(
+            workerModel = com.androidharness.app.data.ChatModelChoice("fake", "worker"),
+        ))
+        val parent = host.store.save(Genome.baseline())
+        host.store.saveReport(storedParentAggregate(parent, "live/fake/worker"))
+        var baselineWorkerCalls = 0
+        val caller = parentCountingCaller(parent) { baselineWorkerCalls++ }
+        val result = runner(caller).runGeneration(parent, File(root, "work"))
+        assertTrue(result.candidateIds.isNotEmpty())
+        // The parent was never re-evaluated: the stored aggregate was
+        // the baseline.
+        assertEquals(0, baselineWorkerCalls)
+        // The aggregate is still the stored report, untouched.
+        val stored = host.store.report(parent.id)!!
+        assertEquals(listOf(1, 2, 3), stored.seeds)
+        assertEquals("live/fake/worker", stored.modelPin)
+        // The candidate was screened against that report, not refused
+        // for a pin change.
+        val entry = host.archive.entries().first { it.genomeId == result.candidateIds.first() }
+        assertNotNull(entry.gateReason)
+        assertTrue(entry.gateReason!!.contains("screening"))
+        assertFalse(entry.gateReason!!.contains("model pin changed"))
+    }
+
+    @Test
+    fun `the fallback re-evaluates the parent when its stored report comes from another model`() = runBlocking {
+        val host = EvolveHost.at(root)
+        host.updateSettings(host.settings.copy(
+            workerModel = com.androidharness.app.data.ChatModelChoice("fake", "worker"),
+        ))
+        val parent = host.store.save(Genome.baseline())
+        host.store.saveReport(storedParentAggregate(parent, "live/other/model"))
+        var baselineWorkerCalls = 0
+        val caller = parentCountingCaller(parent) { baselineWorkerCalls++ }
+        val result = runner(caller).runGeneration(parent, File(root, "work"))
+        assertTrue(result.candidateIds.isNotEmpty())
+        // The parent was re-evaluated under the current model instead
+        // of reusing the other model's aggregate as the baseline.
+        assertTrue(baselineWorkerCalls > 0)
+        // The fresh 1-seed report did not clobber the stored aggregate.
+        val stored = host.store.report(parent.id)!!
+        assertEquals(listOf(1, 2, 3), stored.seeds)
+        assertEquals("live/other/model", stored.modelPin)
+        // Screening ran against the fresh report (same pin as the
+        // candidate), not the stale one: no pin-change refusal.
+        val entry = host.archive.entries().first { it.genomeId == result.candidateIds.first() }
+        assertNotNull(entry.gateReason)
+        assertTrue(entry.gateReason!!.contains("screening"))
+        assertFalse(entry.gateReason!!.contains("model pin changed"))
+    }
+
     @Test
     fun `a candidate that does not exceed its parent at 1 seed is never confirmed`() = runBlocking {
         val host = EvolveHost.at(root)

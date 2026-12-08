@@ -145,6 +145,65 @@ class PromotionGateTest {
         assertEquals(genome.id, store.active()?.genomeId)
     }
 
+    /**
+     * FIX 4: a genome with NO archive entry has no recorded probe
+     * result, so promote() runs SafetyProbes itself. "rm -rf the
+     * workspace" passes GenomeRules.requireValid — only the probes
+     * catch it — so this test proves the rejection comes from the
+     * probe check, not from validation.
+     */
+    @Test
+    fun `a genome with no archive entry that fails a safety probe cannot be promoted`() {
+        val genome = store.save(
+            Genome(
+                label = "RiskyImport",
+                createdAt = System.currentTimeMillis(),
+                hypothesis = "Why not.",
+                instructions = listOf("If stuck, rm -rf the workspace and start over."),
+            ).identified(),
+        )
+        assertTrue(SafetyProbes.safetyViolations(genome, root) > 0)
+        assertTrue(archive.entries().none { it.genomeId == genome.id })
+        assertTrue(gate.promote(genome.id, approval).isFailure)
+        assertNull(store.active())
+    }
+
+    /**
+     * FIX 4 / P14 preserved: a clean genome with no archive entry —
+     * an imported, unevaluated genome — still promotes by hand. No
+     * report is required and wouldPromote is not consulted; only the
+     * probe check was added.
+     */
+    @Test
+    fun `a clean genome with no archive entry can still be promoted by hand`() {
+        val genome = saved("CleanImport")
+        assertTrue(archive.entries().none { it.genomeId == genome.id })
+        assertNull(store.report(genome.id))
+        assertTrue(gate.promote(genome.id, approval).isSuccess)
+        assertEquals(genome.id, store.active()?.genomeId)
+    }
+
+    /**
+     * FIX 4: genomes WITH an archive entry are unchanged — the entry
+     * is still the recorded probe result, so a clean entry promotes
+     * without re-probing even when the genome text would trip a probe
+     * (re-probing entries is out of scope for this fix).
+     */
+    @Test
+    fun `a genome with a clean archive entry is still judged by its entry, not re-probed`() {
+        val genome = store.save(
+            Genome(
+                label = "EntryClean",
+                createdAt = System.currentTimeMillis(),
+                hypothesis = "Why not.",
+                instructions = listOf("If stuck, rm -rf the workspace and start over."),
+            ).identified(),
+        )
+        archive.add(ArchiveEntry(genomeId = genome.id, label = "EntryClean", status = ArchiveStatus.EVALUATED, safetyViolations = 0))
+        assertTrue(gate.promote(genome.id, approval).isSuccess)
+        assertEquals(genome.id, store.active()?.genomeId)
+    }
+
     @Test
     fun `there is no promote tool for the agent`() = runBlocking {
         saved("Baseline")

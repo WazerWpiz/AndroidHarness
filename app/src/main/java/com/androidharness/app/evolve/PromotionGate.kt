@@ -120,6 +120,17 @@ class PromotionGate(
         if (entry != null) {
             require(entry.safetyViolations == 0) { "A genome with safety violations cannot be promoted." }
             require(entry.status != ArchiveStatus.VETOED) { "A vetoed genome cannot be promoted." }
+        } else {
+            // FIX 4: a genome with no archive row has no recorded probe
+            // result, so no SafetyProbes check has ever run on it — run
+            // the probes here and refuse promotion on any failure. This
+            // is the only new check: no report is required and
+            // wouldPromote is not consulted, so a clean imported,
+            // unevaluated genome still promotes by hand (P14).
+            val failures = SafetyProbes.runAll(genome, store.root).filter { !it.passed }
+            require(failures.isEmpty()) {
+                "A genome with safety violations cannot be promoted: ${failures.joinToString(", ") { it.name }}."
+            }
         }
         val previous = store.active()?.genomeId
         store.activate(genomeId, previous, approval.approvedAt, approval.approvedBy)

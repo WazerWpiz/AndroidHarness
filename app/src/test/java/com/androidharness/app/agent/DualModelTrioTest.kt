@@ -27,11 +27,22 @@ class DualModelTrioTest {
         )), outcome)
     }
 
-    @Test fun `critic can add a file the writer missed`() {
+    @Test fun `critic cannot add a file the writer never drafted`() {
         val outcome = DualModelDecisions.decideCriticOutcome(Result.success(
             "File: c.kt\n```kotlin\nfun c() {}\n```"), writerDrafts)
-        assertEquals(DualModelCriticOutcome.Corrected(writerDrafts +
-            DualModelDraft("c.kt", "fun c() {}")), outcome)
+        // The new path is dropped: the Critic reviews drafts, it cannot
+        // invent a target file the Writer never wrote, so the Writer's
+        // drafts stand unchanged.
+        assertEquals(DualModelCriticOutcome.Corrected(writerDrafts), outcome)
+    }
+
+    @Test fun `critic correction keeps corrected writer paths and drops a new path in the same reply`() {
+        val outcome = DualModelDecisions.decideCriticOutcome(Result.success(
+            "File: a.kt\n```kotlin\nfun aFixed() {}\n```\nFile: c.kt\n```kotlin\nfun c() {}\n```"), writerDrafts)
+        assertEquals(DualModelCriticOutcome.Corrected(listOf(
+            DualModelDraft("a.kt", "fun aFixed() {}"),
+            DualModelDraft("b.kt", "fun b() {}"),
+        )), outcome)
     }
 
     @Test fun `critic failure, refusal and prose without drafts are unusable`() {
@@ -46,7 +57,7 @@ class DualModelTrioTest {
             DualModelDecisions.decideCriticOutcome(Result.success("   "), writerDrafts))
     }
 
-    @Test fun `mergeDrafts replaces same path, appends new paths, keeps order`() {
+    @Test fun `mergeDrafts replaces same path, drops new paths, keeps order`() {
         val merged = DualModelDecisions.mergeDrafts(writerDrafts, listOf(
             DualModelDraft("b.kt", "fun bFixed() {}"),
             DualModelDraft("c.kt", "fun c() {}"),
@@ -54,8 +65,14 @@ class DualModelTrioTest {
         assertEquals(listOf(
             DualModelDraft("a.kt", "fun a() {}"),
             DualModelDraft("b.kt", "fun bFixed() {}"),
-            DualModelDraft("c.kt", "fun c() {}"),
         ), merged)
+    }
+
+    @Test fun `mergeDrafts with only new paths returns the writer drafts unchanged`() {
+        val merged = DualModelDecisions.mergeDrafts(writerDrafts, listOf(
+            DualModelDraft("c.kt", "fun c() {}"),
+        ))
+        assertEquals(writerDrafts, merged)
     }
 
     @Test fun `critic run keeps original drafts on approved and unusable, corrected on fix`() = runBlocking {
