@@ -257,7 +257,12 @@ internal fun ZwordSetupSection(container: AppContainer) {
             pickCli.launch(arrayOf("*/*"))
         }
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        // Repairs installs made before the store/samples dirs were created
+        // at install time: without them zword-mcp dies before `initialize`.
+        manager.ensureServerDirs()
+        refresh()
+    }
 
     val serverStatus = statuses[ZwordSetup.SERVER_NAME]
     val serverRunning = serverStatus?.state == "connected"

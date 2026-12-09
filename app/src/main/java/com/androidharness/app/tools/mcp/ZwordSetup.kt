@@ -112,6 +112,18 @@ object ZwordSetup {
     fun storeDir(filesDir: File): File = File(dataDir(filesDir), "store")
     fun samplesDir(filesDir: File): File = File(dataDir(filesDir), "samples")
 
+    /**
+     * Creates the directories zword-mcp needs at startup. Its `--import-root`
+     * is canonicalized before the server answers `initialize`, so a missing
+     * `samples` dir kills the server before the handshake and the app reports
+     * a 15 s timeout. Installs made before this fix never created them.
+     */
+    fun ensureDirs(filesDir: File) {
+        dataDir(filesDir).mkdirs()
+        storeDir(filesDir).mkdirs()
+        samplesDir(filesDir).mkdirs()
+    }
+
     /** MCP stdio config: plain command name, resolved via the Linux shims. */
     fun serverConfig(filesDir: File): McpServerConfig = McpServerConfig(
         name = SERVER_NAME,
@@ -280,6 +292,11 @@ class ZwordSetupManager(
         if (!file.isFile) return null
         Json { ignoreUnknownKeys = true }.decodeFromString<ZwordSetup.Installed>(file.readText())
     }.getOrNull()
+
+    /** Repairs installs made before the store/samples dirs were created at install time. */
+    suspend fun ensureServerDirs() = withContext(Dispatchers.IO) {
+        ZwordSetup.ensureDirs(filesDir)
+    }
 
     /** Checks GitHub for a newer release; never throws. */
     suspend fun checkUpdate(): ZwordSetup.ReleaseCheck = withContext(Dispatchers.IO) {
@@ -471,6 +488,9 @@ class ZwordSetupManager(
             Json { prettyPrint = true }.encodeToString(ZwordSetup.Installed.serializer(), state),
         )
         onStep(ZwordSetup.InstallStep.REGISTERING)
+        // zword-mcp canonicalizes --import-root at startup; without these
+        // dirs the server dies before answering `initialize`.
+        ZwordSetup.ensureDirs(filesDir)
         val config = ZwordSetup.serverConfig(filesDir)
         mcp.addServer(config)
         onStep(ZwordSetup.InstallStep.TESTING)

@@ -197,6 +197,21 @@ class ZwordSetupTest {
         )
     }
 
+    // --- server dirs ------------------------------------------------------------
+
+    @Test
+    fun `ensureDirs creates the store and samples dirs zword-mcp needs`() {
+        val filesDir = tmp.newFolder("files")
+        ZwordSetup.ensureDirs(filesDir)
+        assertTrue(ZwordSetup.dataDir(filesDir).isDirectory)
+        assertTrue(ZwordSetup.storeDir(filesDir).isDirectory)
+        assertTrue(ZwordSetup.samplesDir(filesDir).isDirectory)
+        // Idempotent: a second call on the existing install changes nothing.
+        ZwordSetup.ensureDirs(filesDir)
+        assertTrue(ZwordSetup.storeDir(filesDir).isDirectory)
+        assertTrue(ZwordSetup.samplesDir(filesDir).isDirectory)
+    }
+
     // --- ELF check ---------------------------------------------------------------
 
     private fun elfHeader(machine: Int, elfClass: Int = 2): ByteArray {
